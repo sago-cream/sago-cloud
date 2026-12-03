@@ -10,6 +10,7 @@ import os
 import secrets
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 import urllib.parse
 import urllib.request
 
@@ -68,5 +69,10 @@ for request_id, method, payload in [(1, "initialize", {"protocolVersion": "2025-
         raise RuntimeError(f"T3 MCP check {method} rejected ({error.code}): {detail}") from None
     if result.get("error") or result.get("result", {}).get("isError"):
         raise RuntimeError("The new T3 grant could not read projects")
+expires_in = tokens.get("expires_in")
+if not isinstance(expires_in, (int, float)) or expires_in <= 7 * 86400:
+    raise RuntimeError("T3 grant must last longer than the seven-day renewal window")
+expires_at = (datetime.now(timezone.utc) + timedelta(seconds=expires_in)).isoformat()
 json.dump({"serverUrl": os.environ.get("MINISAGO_BOT_T3_URL", "http://t3:3773/mcp"),
+    "tokensExpiresAt": expires_at,
     "redirectUrl": redirect_uri, "client": client, "tokens": tokens}, sys.stdout)

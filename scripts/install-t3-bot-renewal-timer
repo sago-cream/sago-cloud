@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
+if [[ "$(id -u)" -eq 0 ]]; then SUDO=(); else SUDO=(sudo -n); fi
+
+for unit in sago-cloud-t3-bot-renewal.service sago-cloud-t3-bot-renewal.timer; do
+  "${SUDO[@]}" install -o root -g root -m 0644 "$OPERATIONS_ROOT/systemd/$unit" "/etc/systemd/system/$unit"
+done
+"${SUDO[@]}" systemctl daemon-reload
+"${SUDO[@]}" systemctl enable --now sago-cloud-t3-bot-renewal.timer
+"${SUDO[@]}" systemctl start sago-cloud-t3-bot-renewal.service
+"${SUDO[@]}" systemctl status sago-cloud-t3-bot-renewal.timer --no-pager

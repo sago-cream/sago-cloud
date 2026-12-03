@@ -2,7 +2,29 @@
 set -euo pipefail
 # Credentials stay inside this pipe and the bot's private state volume.
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
-compose t3 exec -T --user bun t3 python3 /opt/t3/authorize-bot.py |
+if [[ "$#" -gt 1 || ( "$#" -eq 1 && "$1" != "--if-expiring" ) ]]; then
+  printf 'Usage: authorize-t3-bot [--if-expiring]\n' >&2
+  exit 2
+fi
+if [[ "${1:-}" == "--if-expiring" ]]; then
+  due="$(compose bot-core exec -T --user bun bot-core bun -e '
+    import { readFileSync } from "node:fs";
+    let expires = NaN;
+    try {
+      expires = Date.parse(JSON.parse(readFileSync("/app/state/t3/oauth.json", "utf8")).tokensExpiresAt);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    console.log(!Number.isFinite(expires) || expires <= Date.now() + 7 * 86400_000 ? "yes" : "no");
+  ')"
+  if [[ "$due" == "no" ]]; then
+    printf 'T3 OAuth grant has more than seven days remaining.\n'
+    exit 0
+  fi
+  [[ "$due" == "yes" ]] || { printf 'Could not check T3 grant expiry.\n' >&2; exit 1; }
+fi
+# Read the maintained helper rather than the copy baked into the T3 image.
+compose t3 exec -T --user bun t3 python3 - < "$OPERATIONS_ROOT/services/t3/authorize-bot.py" |
   compose bot-core exec -T --user bun bot-core bun -e '
     import { mkdir, rename, writeFile } from "node:fs/promises";
     const credential = JSON.parse(await Bun.stdin.text());
@@ -13,4 +35,4 @@ compose t3 exec -T --user bun t3 python3 /opt/t3/authorize-bot.py |
     await writeFile(temporary, JSON.stringify(credential), { mode: 0o600 });
     await rename(temporary, `${directory}/oauth.json`);
   '
-printf 'T3 OAuth grant saved privately. Restart bot-core to use the new grant.\n'
+printf 'T3 OAuth grant saved privately. MiniSago reloads it on its next request.\n'
