@@ -47,7 +47,20 @@ def verify_database(path, mail=False):
                 raise RuntimeError('Unexpected mail credential schema')
 
 
-def export_backups(root, output):
+def local_manifest(root):
+    known = {}
+    for directory in ('sago-media', 'minisago-mail'):
+        folder = root / directory
+        if folder.is_symlink():
+            raise RuntimeError('Unexpected local backup symlink')
+        for path in folder.glob('*.sqlite'):
+            name = path.relative_to(root).as_posix()
+            if NAMES.fullmatch(name) and not path.is_symlink() and path.is_file() and path.stat().st_size <= MAX_ARCHIVE:
+                known[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return known
+
+
+def export_backups(root, output, known=None):
     now = dt.datetime.now(UTC)
     entries = {}
     for directory in ('sago-media', 'minisago-mail'):
@@ -66,6 +79,8 @@ def export_backups(root, output):
     if sum(map(len, entries.values())) > MAX_ARCHIVE:
         raise RuntimeError('Backup export exceeds size limit')
     manifest = {name: hashlib.sha256(data).hexdigest() for name, data in entries.items()}
+    if known:
+        entries = {name: data for name, data in entries.items() if known.get(name) != manifest[name]}
     with tarfile.open(fileobj=output, mode='w|') as archive:
         for name, data in [('manifest.json', json.dumps(manifest).encode()), *entries.items()]:
             member = tarfile.TarInfo(name)
@@ -87,13 +102,22 @@ def import_backups(data, root):
     if 'manifest.json' not in entries:
         raise RuntimeError('Backup manifest is missing')
     manifest = json.loads(entries.pop('manifest.json'))
-    if set(manifest) != set(entries):
+    if (not isinstance(manifest, dict) or not set(entries).issubset(manifest)
+            or any(not NAMES.fullmatch(name) for name in manifest)):
         raise RuntimeError('Backup manifest does not match archive')
     now = dt.datetime.now(UTC)
     for directory in ('sago-media', 'minisago-mail'):
-        dates = [timestamp(name) for name in entries if name.startswith(directory + '/')]
+        dates = [timestamp(name) for name in manifest if name.startswith(directory + '/')]
         if not dates or max(dates) < now - dt.timedelta(hours=48) or max(dates) > now + dt.timedelta(minutes=5):
             raise RuntimeError('Missing or stale ' + directory + ' backup')
+    # Omitted members must still match the complete remote manifest.
+    for name in manifest.keys() - entries.keys():
+        path = root / name
+        if (path.is_symlink() or path.parent.is_symlink() or not path.is_file()
+                or path.stat().st_size > MAX_ARCHIVE
+                or hashlib.sha256(path.read_bytes()).hexdigest() != manifest[name]):
+            raise RuntimeError('Local backup checksum mismatch')
+        verify_database(path, mail=name.startswith('minisago-mail/'))
     # Validate every file before publishing any of them. Never extract tar paths.
     with tempfile.TemporaryDirectory(prefix='sago-private-') as temporary:
         for index, (name, value) in enumerate(entries.items()):
@@ -122,11 +146,11 @@ def import_backups(data, root):
             name = path.relative_to(root).as_posix()
             if NAMES.fullmatch(name) and timestamp(name) < now - RETENTION:
                 path.unlink()
-    return len(entries)
+    return len(manifest)
 
 
-def run(*args, check=True):
-    return subprocess.run(args, check=check, capture_output=True, timeout=120)
+def run(*args, check=True, payload=None):
+    return subprocess.run(args, input=payload, check=check, capture_output=True, timeout=120)
 
 
 def profiles(binary):
@@ -180,6 +204,7 @@ def pull_backups(root=LOCAL_ROOT, force=False):
             completed = dt.datetime.fromisoformat(json.loads(success.read_text())['completedAt'])
             if dt.datetime.now(UTC) - completed < dt.timedelta(hours=24):
                 return
+        inventory = json.dumps(local_manifest(root)).encode()
         binary = shutil.which('tailscale') or '/usr/local/bin/tailscale'
         with oracle_connection(binary):
             # DNS may settle after the profile connects. Retrying a read-only
@@ -187,7 +212,8 @@ def pull_backups(root=LOCAL_ROOT, force=False):
             for attempt in range(4):
                 result = run('/usr/bin/ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                              '-o', 'ConnectTimeout=15', 'sago-cloud',
-                             'sudo -n python3 /usr/local/libexec/sago-cloud-private-backups export', check=False)
+                             'sudo -n python3 /usr/local/libexec/sago-cloud-private-backups export --incremental',
+                             check=False, payload=inventory)
                 if result.returncode == 0:
                     break
                 if attempt == 3:
@@ -198,7 +224,7 @@ def pull_backups(root=LOCAL_ROOT, force=False):
         temporary.write_text(json.dumps({'completedAt': dt.datetime.now(UTC).isoformat(), 'files': count}) + '\n')
         temporary.chmod(0o600)
         os.replace(temporary, success)
-        print('Verified and copied %s private database snapshots off Oracle.' % count)
+        print('Verified %s private database snapshots off Oracle.' % count)
 
 
 def install_mac():
@@ -233,6 +259,11 @@ def main():
     command = sys.argv[1:]
     if command == ['export']:
         export_backups(Path('/srv/sago-cloud/backups'), sys.stdout.buffer)
+    elif command == ['export', '--incremental']:
+        known = json.loads(sys.stdin.buffer.read(1024 * 1024))
+        if not isinstance(known, dict):
+            raise RuntimeError('Invalid local inventory')
+        export_backups(Path('/srv/sago-cloud/backups'), sys.stdout.buffer, known)
     elif command in (['pull'], ['pull', '--force']):
         pull_backups(force='--force' in command)
     elif command == ['install-mac']:
