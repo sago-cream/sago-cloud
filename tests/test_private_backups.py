@@ -47,6 +47,27 @@ class PrivateBackupTests(unittest.TestCase):
             self.assertEqual(copied.read_bytes(), path.read_bytes())
             self.assertEqual(copied.stat().st_mode & 0o777, 0o600)
 
+    def test_incremental_copy_reuses_only_verified_snapshots(self):
+        backup.import_backups(self.exported(), self.target)
+        known = backup.local_manifest(self.target)
+        original = {name: (self.target / name).stat().st_ino for name in known}
+        stream = io.BytesIO()
+        backup.export_backups(self.source, stream, known)
+        with tarfile.open(fileobj=io.BytesIO(stream.getvalue())) as archive:
+            self.assertEqual(archive.getnames(), ['manifest.json'])
+        self.assertEqual(backup.import_backups(stream.getvalue(), self.target), 2)
+        self.assertEqual(original, {name: (self.target / name).stat().st_ino for name in known})
+        file = self.target / next(iter(known))
+        file.write_bytes(b'corrupt')
+        with self.assertRaisesRegex(RuntimeError, 'checksum'):
+            backup.import_backups(stream.getvalue(), self.target)
+        repaired = io.BytesIO()
+        backup.export_backups(self.source, repaired, backup.local_manifest(self.target))
+        with tarfile.open(fileobj=io.BytesIO(repaired.getvalue())) as archive:
+            self.assertEqual(len(archive.getnames()), 2)
+        backup.import_backups(repaired.getvalue(), self.target)
+        self.assertEqual(backup.local_manifest(self.target), known)
+
     def test_corrupt_transfer_is_rejected_before_publication(self):
         data = self.exported().replace(b'encrypted', b'corrupted', 1)
         with self.assertRaisesRegex(RuntimeError, 'checksum'):

@@ -54,6 +54,12 @@ the copy, including on failure. The NTHUSA NAS exit-node setting is preserved.
 If the user switches profiles during the copy, the agent leaves that selection
 alone. Do not run another network-profile-changing job at the same time.
 
+Install the Oracle exporter before updating the Mac client. The original full
+export remains available. The incremental client supplies local SHA-256 hashes
+over SSH. Oracle sends a complete manifest and only new or changed files.
+The Mac rechecks every retained file against that manifest before publishing.
+A lost or corrupted copy is transferred again on the next successful pull.
+
 The export refuses missing databases or a newest snapshot older than 48 hours.
 The Mac verifies the manifest, SHA-256 hashes, SQLite integrity and mail table
 allowlist before publishing any transferred files. It never extracts tar paths.
