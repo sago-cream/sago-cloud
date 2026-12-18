@@ -39,3 +39,7 @@ OAuth codes out of request logs. The mail pages also prohibit intermediary HTML
 transforms so mailbox addresses stay visible without third-party scripts.
 
 T3 coding setup and credential rotation are documented in [T3 operations](docs/t3.md).
+
+### Holodori chapter reminders
+
+Install the [signed schedule receiver](https://github.com/sago-cream/mini-sago/tree/main/scripts/holodori) before deploying the edge route and bot mount. Set `HOLODORI_REMINDER_MENTIONS` in the private bot-core.env file to the channel ID followed by the user IDs, separated by commas. Only the receiver writes the schedule.
