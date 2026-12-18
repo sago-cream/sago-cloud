@@ -26,6 +26,13 @@
 
 	redir /bot /bot/ 308
 
+	handle /api/holodori/chapters {
+		request_body {
+			max_size 16KB
+		}
+		reverse_proxy unix//etc/caddy/minisago-chapters.sock
+	}
+
 	handle_path /bot/* {
 		reverse_proxy bot-core:3000
 	}

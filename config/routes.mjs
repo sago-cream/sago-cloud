@@ -21,6 +21,13 @@ export const routes = [
 
 \tredir /bot /bot/ 308
 
+\thandle /api/holodori/chapters {
+\t\trequest_body {
+\t\t\tmax_size 16KB
+\t\t}
+\t\treverse_proxy unix//etc/caddy/minisago-chapters.sock
+\t}
+
 \thandle_path /bot/* {
 \t\treverse_proxy bot-core:3000
 \t}
