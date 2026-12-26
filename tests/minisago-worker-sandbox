@@ -36,6 +36,7 @@ unconditional = {
     name
     for rule in profile["syscalls"]
     if rule["action"] == "SCMP_ACT_ALLOW" and "includes" not in rule and "excludes" not in rule
+    and not rule.get("args")
     for name in rule["names"]
 }
 missing = required - unconditional
