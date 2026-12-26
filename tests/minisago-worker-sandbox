@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 compose="$repo_root/services/minisago-worker/compose.yaml"
-bot_compose="$repo_root/services/bot-core/compose.yaml"
 apparmor="$repo_root/services/minisago-worker/minisago-worker.apparmor"
 seccomp="$repo_root/services/minisago-worker/minisago-worker.seccomp.json"
 deploy="$repo_root/scripts/deploy-minisago-worker"
