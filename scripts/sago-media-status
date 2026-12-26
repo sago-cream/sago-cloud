@@ -42,33 +42,19 @@ if [ -d "$media_root" ]; then
     "$media_count" "$reference_count" "$pin_count"
 fi
 
-if systemctl is-active --quiet sago-cloud-media-backup.timer; then
-  printf 'state backup timer: active\n'
-else
-  printf 'state backup timer: FAILED\n'
-  failed=1
-fi
+check_timer() {
+  if systemctl is-active --quiet "$1"; then
+    printf '%s timer: active\n' "$2"
+  else
+    printf '%s timer: FAILED\n' "$2"
+    failed=1
+  fi
+}
 
-if systemctl is-active --quiet sago-cloud-media-prune.timer; then
-  printf 'prune timer: active\n'
-else
-  printf 'prune timer: FAILED\n'
-  failed=1
-fi
-
-if systemctl is-active --quiet sago-cloud-media-verify.timer; then
-  printf 'integrity timer: active\n'
-else
-  printf 'integrity timer: FAILED\n'
-  failed=1
-fi
-
-if systemctl is-active --quiet sago-cloud-public-ingress.timer; then
-  printf 'public ingress timer: active\n'
-else
-  printf 'public ingress timer: FAILED\n'
-  failed=1
-fi
+check_timer sago-cloud-media-backup.timer 'state backup'
+check_timer sago-cloud-media-prune.timer 'prune'
+check_timer sago-cloud-media-verify.timer 'integrity'
+check_timer sago-cloud-public-ingress.timer 'public ingress'
 
 for service in \
   sago-cloud-media-backup.service \

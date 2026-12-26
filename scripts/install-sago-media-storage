@@ -3,12 +3,6 @@ set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
-if [ "$(id -u)" -eq 0 ]; then
-  SUDO=()
-else
-  SUDO=(sudo -n)
-fi
-
 if [ -e /srv/pr-media ] || [ -e "$STATE_ROOT/pr-media.ext4" ]; then
   printf 'Migrate the existing media installation using docs/media-migration.md first.\n' >&2
   exit 1
@@ -90,24 +84,12 @@ fi
 "${SUDO[@]}" install -m 0644 \
   "$OPERATIONS_ROOT/systemd/docker-sago-media-mount.conf" \
   /etc/systemd/system/docker.service.d/sago-cloud-media-mount.conf
-"${SUDO[@]}" install -m 0644 \
-  "$OPERATIONS_ROOT/systemd/sago-cloud-media-backup.service" \
-  /etc/systemd/system/sago-cloud-media-backup.service
-"${SUDO[@]}" install -m 0644 \
-  "$OPERATIONS_ROOT/systemd/sago-cloud-media-backup.timer" \
-  /etc/systemd/system/sago-cloud-media-backup.timer
-"${SUDO[@]}" install -m 0644 \
-  "$OPERATIONS_ROOT/systemd/sago-cloud-media-prune.service" \
-  /etc/systemd/system/sago-cloud-media-prune.service
-"${SUDO[@]}" install -m 0644 \
-  "$OPERATIONS_ROOT/systemd/sago-cloud-media-prune.timer" \
-  /etc/systemd/system/sago-cloud-media-prune.timer
-"${SUDO[@]}" install -m 0644 \
-  "$OPERATIONS_ROOT/systemd/sago-cloud-media-verify.service" \
-  /etc/systemd/system/sago-cloud-media-verify.service
-"${SUDO[@]}" install -m 0644 \
-  "$OPERATIONS_ROOT/systemd/sago-cloud-media-verify.timer" \
-  /etc/systemd/system/sago-cloud-media-verify.timer
+for unit in \
+  sago-cloud-media-backup.service sago-cloud-media-backup.timer \
+  sago-cloud-media-prune.service sago-cloud-media-prune.timer \
+  sago-cloud-media-verify.service sago-cloud-media-verify.timer; do
+  "${SUDO[@]}" install -m 0644 "$OPERATIONS_ROOT/systemd/$unit" "/etc/systemd/system/$unit"
+done
 "${SUDO[@]}" systemctl daemon-reload
 
 findmnt "$media_root"
