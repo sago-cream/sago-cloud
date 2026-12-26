@@ -6,6 +6,7 @@
     "deploy": "bun scripts/deploy.mjs all",
     "deploy:all": "bun scripts/deploy.mjs all",
     "deploy:edge": "bun scripts/deploy.mjs edge",
+    "deploy:proxy": "bun scripts/deploy.mjs proxy",
     "deploy:cloudflared": "bun scripts/deploy.mjs cloudflared",
     "deploy:sago-media-api": "bun scripts/deploy.mjs sago-media-api",
     "deploy:bot-core": "bun scripts/deploy.mjs bot-core",
