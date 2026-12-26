@@ -2,7 +2,13 @@
 
 ## Legacy namespace migration
 
-Hosts using the legacy `/srv/platform` namespace can migrate with:
+**Migration is blocked in this revision.** The PostgreSQL timer installer
+(`scripts/install-postgres-backup-timers`) and restore verifier
+(`jobs/postgres/verify-backup`) have been retired. The migration checks both
+before stopping services. Keep rollback resources until restore verification
+is available.
+
+For a legacy `/srv/platform` checkout with both helpers installed:
 
 ```bash
 SAGO_CLOUD_MIGRATION_CONFIRMED=yes scripts/migrate-sago-cloud
