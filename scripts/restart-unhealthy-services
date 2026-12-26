@@ -14,6 +14,8 @@ fi
 mkdir -p "$state_dir"
 now="$(date +%s)"
 
+# Recheck candidates below in case a container recovered after the listing.
+candidates="$("${DOCKER[@]}" ps -q --filter label=dev.hsichen.sago-cloud.managed=true --filter health=unhealthy)"
 while IFS= read -r container_id; do
   [ -n "$container_id" ] || continue
 
@@ -41,4 +43,4 @@ while IFS= read -r container_id; do
   printf 'Restarting unhealthy container %s.\n' "$container_name"
   "${DOCKER[@]}" restart "$container_id" >/dev/null
   printf '%s\n' "$now" > "$marker"
-done < <("${DOCKER[@]}" ps -q --filter label=dev.hsichen.sago-cloud.managed=true)
+done <<< "$candidates"

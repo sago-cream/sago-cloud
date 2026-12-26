@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+fixture=$(mktemp -d ./.health-test.XXXXXXXX)
+trap 'rm -rf "$fixture"' EXIT
+export PATH="$PWD/$fixture:/usr/bin:/bin" HEALTH_WATCH_STATE_DIR="$fixture/state" log="$fixture/log"
+cat > "$fixture/docker" <<'SH'
+#!/bin/sh
+echo "$*" >> "$log"
+if [ -n "${delay:-}" ]; then sleep "$delay"; fi
+case "$1" in
+  info) exit 0 ;;
+  ps)
+    case "$*" in *'--filter label=dev.hsichen.sago-cloud.managed=true'*) ;; *) exit 2 ;; esac
+    case "$*" in *'--filter health=unhealthy'*) ;; *) seq "$count" ;; esac
+    if [ -n "${candidate:-}" ]; then echo "$candidate"; fi
+    if [ "${drop:-}" = yes ]; then exit 1; fi
+    ;;
+  inspect)
+    case "$*" in
+      *Name*) echo /api ;;
+      *' bad') echo unhealthy ;;
+      *) echo healthy ;;
+    esac ;;
+  restart) test "$2" = bad ;;
+  *) exit 2 ;;
+esac
+SH
+chmod +x "$fixture/docker"
+export count=7
+watcher=scripts/restart-unhealthy-services
+if [[ ${1:-} == bench ]]; then
+  export delay=0.005
+  for count in 7 64; do
+    for run in 1 2 3; do
+      : > "$log"
+      start=$(date +%s%N)
+      bash "$watcher"
+      echo "$count containers $(( ($(date +%s%N) - start) / 1000000 )) ms $(wc -l < "$log") calls"
+    done
+  done
+  exit
+fi
+
+bash "$watcher"
+grep -q -- '--filter health=unhealthy' "$log"
+test "$(wc -l < "$log")" -eq 2
+candidate=recovered bash "$watcher"
+grep -q '^inspect .* recovered$' "$log"
+if candidate=bad drop=yes bash "$watcher"; then
+  echo 'accepted incomplete listing' >&2
+  exit 1
+fi
+if grep -q '^restart ' "$log"; then exit 1; fi
+candidate=bad bash "$watcher"
+candidate=bad bash "$watcher"
+test "$(grep -cx 'restart bad' "$log")" -eq 1
+test -s "$HEALTH_WATCH_STATE_DIR/api.last-restart"
