@@ -27,7 +27,7 @@ if [ -d "$media_root" ]; then
   for media_path in "$media_root"/[0-9a-f][0-9a-f]/*; do
     [ -f "$media_path" ] || continue
     filename="$(basename -- "$media_path")"
-    [[ "$filename" =~ ^[0-9a-f]{64}\.(gif|jpg|mp4|png|webp)$ ]] || continue
+    [[ "$filename" =~ ^[0-9a-f]{64}\.(gif|jpeg|jpg|mp4|png|webm|webp)$ ]] || continue
     media_count=$((media_count + 1))
   done
   reference_count=0

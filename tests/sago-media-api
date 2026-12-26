@@ -63,3 +63,27 @@ if grep -Fq '/srv/sago-media' "$worker_compose"; then
 fi
 
 printf 'Media deployment contains only image, storage, routing, and scheduling infrastructure\n'
+
+temporary="$(mktemp -d)"
+trap 'rm -rf -- "$temporary"' EXIT
+mkdir "$temporary/00"
+for ext in gif jpeg jpg mp4 png webm webp txt; do
+  touch "$temporary/00/$(printf '%064d' 0).$ext"
+done
+findmnt() { echo /dev/loop7; }
+systemctl() {
+  case "$1" in
+    is-active) [[ "$3" != "${INACTIVE_TIMER:-}" ]] ;;
+    show) echo success ;;
+    *) return 99 ;;
+  esac
+}
+export -f findmnt systemctl
+status="$repo_root/scripts/sago-media-status"
+output="$(MEDIA_ROOT="$temporary" "$status")"
+[[ "$output" == *'objects: 7,'* ]]
+if output="$(MEDIA_ROOT="$temporary" INACTIVE_TIMER=sago-cloud-media-prune.timer "$status")"; then
+  echo 'Inactive prune timer reported success' >&2
+  exit 1
+fi
+[[ "$output" == *'prune timer: FAILED'*'public ingress timer: active'* ]]
