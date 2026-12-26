@@ -54,7 +54,8 @@ write_status() {
   chmod 0644 "$temporary"
   mv -f -- "$temporary" "$state_dir/$commit.json"
   # During migration an older bot can still report results for its old clients.
-  cp "$state_dir/$commit.json" "$state_dir/latest.json"
+  ln -- "$state_dir/$commit.json" "$temporary"
+  mv -f -- "$temporary" "$state_dir/latest.json"
 }
 
 write_status queued
