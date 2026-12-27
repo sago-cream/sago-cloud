@@ -332,6 +332,31 @@ class PrivateBackupTests(unittest.TestCase):
 
 
 class TailscaleRestoreTests(unittest.TestCase):
+    def test_restoration_failure_reports_the_transfer_without_logging_values(self):
+        personal = {'id': '1', 'tailnet': backup.PERSONAL_TAILNET}
+        for primary, expected in (
+            (RuntimeError('private payload'), 'transfer failed (RuntimeError)'),
+            (KeyboardInterrupt('private payload'), 'transfer cancelled (KeyboardInterrupt)'),
+        ):
+            with self.subTest(primary=type(primary).__name__):
+                restore = subprocess.CalledProcessError(1, ['private command'])
+
+                def stub(binary, *args):
+                    if args == ('down',):
+                        raise restore
+                    return subprocess.CompletedProcess(args, 0, b'{"WantRunning":false,"BackendState":"Running"}')
+
+                with patch.object(backup, 'profiles', return_value=[personal]), \
+                        patch.object(backup, 'selected_profile', return_value=personal), \
+                        patch.object(backup, 'run', side_effect=stub):
+                    with self.assertRaises(subprocess.CalledProcessError) as caught:
+                        with backup.oracle_connection('stub'):
+                            raise primary
+                self.assertIs(caught.exception, restore)
+                self.assertIs(restore.__context__, primary)
+                self.assertEqual(backup.failure_message(restore),
+                                 expected + '; profile restoration failed (CalledProcessError)')
+
     def test_original_profile_and_connection_are_restored_on_success_and_failure(self):
         for originally_running in (True, False):
             for fail in (True, False):
