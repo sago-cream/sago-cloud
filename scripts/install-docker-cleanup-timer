@@ -3,6 +3,12 @@ set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
+if [[ "$(id -u)" -eq 0 ]]; then
+  SUDO=()
+else
+  SUDO=(sudo -n)
+fi
+
 "${SUDO[@]}" install -o root -g root -m 0755 \
   "$OPERATIONS_ROOT/scripts/prune-docker-images" \
   /usr/local/libexec/sago-cloud-docker-cleanup
