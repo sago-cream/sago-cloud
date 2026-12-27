@@ -234,6 +234,7 @@ def oracle_connection(binary):
     original = selected_profile(binary)
     running = json.loads(run(binary, 'debug', 'prefs').stdout)['WantRunning']
     personal = next(profile for profile in profiles(binary) if profile['tailnet'] == PERSONAL_TAILNET)
+    transfer_failure = None
     try:
         if original['id'] != personal['id']:
             run(binary, 'switch', PERSONAL_TAILNET, check=False)
@@ -248,15 +249,25 @@ def oracle_connection(binary):
             time.sleep(1)
         else:
             raise RuntimeError('Personal Tailscale profile did not connect')
-        yield
+        try:
+            yield
+        except (Exception, KeyboardInterrupt) as error:
+            transfer_failure = 'cancelled' if isinstance(error, KeyboardInterrupt) else 'failed'
+            transfer_failure = f'transfer {transfer_failure} ({type(error).__name__})'
+            raise
     finally:
-        # Leave a profile selected by the user during the copy alone.
-        if selected_profile(binary)['id'] == personal['id']:
-            if original['id'] != personal['id']:
-                run(binary, 'switch', original['tailnet'], check=False)
-            if selected_profile(binary)['id'] != original['id']:
-                raise RuntimeError('Unable to restore original Tailscale profile')
-            run(binary, 'up' if running else 'down')
+        try:
+            # Leave a profile selected by the user during the copy alone.
+            if selected_profile(binary)['id'] == personal['id']:
+                if original['id'] != personal['id']:
+                    run(binary, 'switch', original['tailnet'], check=False)
+                if selected_profile(binary)['id'] != original['id']:
+                    raise RuntimeError('Unable to restore original Tailscale profile')
+                run(binary, 'up' if running else 'down')
+        except Exception as error:
+            if transfer_failure:
+                error.backup_transfer_failure = transfer_failure
+            raise
 
 
 def pull_backups(root=LOCAL_ROOT, force=False):
@@ -338,9 +349,17 @@ def main():
         raise RuntimeError('Usage: private-backups.py export|pull [--force]|install-mac')
 
 
+def failure_message(error):
+    # Commands and exception messages can contain private values.
+    primary = getattr(error, 'backup_transfer_failure', None)
+    if primary:
+        return f'{primary}; profile restoration failed ({type(error).__name__})'
+    return str(error)
+
+
 if __name__ == '__main__':
     try:
         main()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, sqlite3.Error, tarfile.TarError) as error:
-        print('Private backup failed: ' + str(error), file=sys.stderr)
+        print('Private backup failed: ' + failure_message(error), file=sys.stderr)
         sys.exit(1)
