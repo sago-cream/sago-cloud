@@ -22,7 +22,10 @@ for legacy_volume in "${legacy_volumes[@]}"; do
   cloud_volume="${legacy_volume/platform_/sago_cloud_}"
   grep -Fqx "  $legacy_volume:$cloud_volume" "$migration"
 
-  if [[ "$legacy_volume" != platform_postgres-data ]]; then
+  # PostgreSQL is migrated for recovery but is no longer an active volume.
+  if [[ "$legacy_volume" == platform_postgres-data ]]; then
+    if grep -Fqx "  $cloud_volume" "$common"; then exit 1; fi
+  else
     grep -Fqx "  $cloud_volume" "$common"
   fi
 done
