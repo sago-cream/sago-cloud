@@ -9,15 +9,19 @@ else
   SUDO=(sudo -n)
 fi
 
-"${SUDO[@]}" install -o root -g root -m 0755 \
+"${SUDO[@]}" install -D -o root -g root -m 0755 \
   "$OPERATIONS_ROOT/scripts/prune-docker-images" \
-  /usr/local/libexec/sago-cloud-docker-cleanup
-"${SUDO[@]}" install -o root -g root -m 0644 \
+  /usr/local/libexec/sago-cloud-minisago-image-retention
+"${SUDO[@]}" install -D -o root -g root -m 0644 \
   "$OPERATIONS_ROOT/systemd/sago-cloud-docker-cleanup.service" \
   /etc/systemd/system/sago-cloud-docker-cleanup.service
-"${SUDO[@]}" install -o root -g root -m 0644 \
+"${SUDO[@]}" install -D -o root -g root -m 0644 \
   "$OPERATIONS_ROOT/systemd/sago-cloud-docker-cleanup.timer" \
   /etc/systemd/system/sago-cloud-docker-cleanup.timer
+"${SUDO[@]}" install -D -o root -g root -m 0644 \
+  "$OPERATIONS_ROOT/systemd/sago-cloud-docker-cleanup.service.d/weekly-builder.conf" \
+  /etc/systemd/system/sago-cloud-docker-cleanup.service.d/weekly-builder.conf
 "${SUDO[@]}" systemctl daemon-reload
-"${SUDO[@]}" systemctl enable --now sago-cloud-docker-cleanup.timer
+"${SUDO[@]}" systemctl enable sago-cloud-docker-cleanup.timer
+"${SUDO[@]}" systemctl restart sago-cloud-docker-cleanup.timer
 "${SUDO[@]}" systemctl status sago-cloud-docker-cleanup.timer --no-pager

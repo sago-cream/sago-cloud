@@ -179,8 +179,18 @@ bot Compose changes while preserving any host-local voice or CCXP additions.
 T3 itself requires no replacement.
 
 Container logs rotate at 10 MB with three files retained per service.
-The weekly Docker cleanup removes only unused images and build cache older than
-30 days. It never prunes containers, networks, or volumes.
+The Docker timer runs daily at 05:00 host time with up to 30 minutes of jitter.
+It uses the MiniSago deployment lock and checks core, worker, FX CLI and CCXP
+separately. Cleanup requires the latest locally available successful release
+to be running and a previous successful release to be available. It retains
+both and all images referenced by any container, including stopped ones.
+Other full SHA tags older than the rollback or without a successful deployment
+record are eligible for removal. On Sundays it also prunes unused build cache
+older than 30 days. Containers, networks and volumes are untouched.
+
+Run `sudo /usr/local/libexec/sago-cloud-minisago-image-retention` for a dry run.
+The installer uses the same executable and weekly drop-in paths as the original
+host overrides. The daily schedule and service command are now in the base units.
 
 Obi notes are committed and pushed hourly from the Mac to the private
 `sago-cream/obi` repository on `main`. This remains an ordinary macOS cron job
