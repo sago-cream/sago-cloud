@@ -7,12 +7,12 @@ export PATH="$PWD/$fixture:/usr/bin:/bin" HEALTH_WATCH_STATE_DIR="$fixture/state
 cat > "$fixture/docker" <<'SH'
 #!/bin/sh
 echo "$*" >> "$log"
-if [ -n "${delay:-}" ]; then sleep "$delay"; fi
+
 case "$1" in
   info) exit 0 ;;
   ps)
     case "$*" in *'--filter label=dev.hsichen.sago-cloud.managed=true'*) ;; *) exit 2 ;; esac
-    case "$*" in *'--filter health=unhealthy'*) ;; *) seq "$count" ;; esac
+    case "$*" in *'--filter health=unhealthy'*) ;; *) seq "$count"; if [ "${late:-}" = yes ]; then echo bad; fi ;; esac
     if [ -n "${candidate:-}" ]; then echo "$candidate"; fi
     if [ "${drop:-}" = yes ]; then exit 1; fi
     ;;
@@ -29,30 +29,19 @@ SH
 chmod +x "$fixture/docker"
 export count=7
 watcher=scripts/restart-unhealthy-services
-if [[ ${1:-} == bench ]]; then
-  export delay=0.005
-  for count in 7 64; do
-    for run in 1 2 3; do
-      : > "$log"
-      start=$(date +%s%N)
-      bash "$watcher"
-      echo "$count containers $(( ($(date +%s%N) - start) / 1000000 )) ms $(wc -l < "$log") calls"
-    done
-  done
-  exit
-fi
-
-bash "$watcher"
-grep -q -- '--filter health=unhealthy' "$log"
-test "$(wc -l < "$log")" -eq 2
-candidate=recovered bash "$watcher"
-grep -q '^inspect .* recovered$' "$log"
-if candidate=bad drop=yes bash "$watcher"; then
-  echo 'accepted incomplete listing' >&2
-  exit 1
-fi
-if grep -q '^restart ' "$log"; then exit 1; fi
-candidate=bad bash "$watcher"
+# A service healthy at listing can be unhealthy by the time it is inspected.
+late=yes bash "$watcher"
+grep -qx 'restart bad' "$log"
+test -s "$HEALTH_WATCH_STATE_DIR/api.last-restart"
+test "$(grep -c '^inspect .*State.Health' "$log")" -eq 8
 candidate=bad bash "$watcher"
 test "$(grep -cx 'restart bad' "$log")" -eq 1
+candidate=recovered bash "$watcher"
+grep -q '^inspect .* recovered$' "$log"
+test "$(grep -c '^restart ' "$log")" -eq 1
+
+# Match the original streaming loop even if the listing fails after yielding IDs.
+rm "$HEALTH_WATCH_STATE_DIR/api.last-restart"
+candidate=bad drop=yes bash "$watcher"
+test "$(grep -cx 'restart bad' "$log")" -eq 2
 test -s "$HEALTH_WATCH_STATE_DIR/api.last-restart"
