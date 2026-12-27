@@ -9,7 +9,7 @@ watcher="$repo_root/scripts/restart-unhealthy-services"
 installed_exec=/usr/local/libexec/sago-cloud-health-watch/current/scripts/restart-unhealthy-services
 
 grep -Fqx "ExecStart=$installed_exec" "$service_file"
-if grep -Eq '^ExecStart=/srv/sago-cloud/operations(?:/|$)' "$service_file"; then
+if grep -Eq '^ExecStart=/srv/sago-cloud/operations(/|$)' "$service_file"; then
   printf 'health watcher still executes deployment-checkout code\n' >&2
   exit 1
 fi

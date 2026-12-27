@@ -7,7 +7,7 @@ mkdir -p "$temporary/bin" "$temporary/secrets"
 export PATH="$temporary/bin:$PATH" FAKE_EVENTS="$temporary/events" SECRETS_ROOT="$temporary/secrets"
 printf 'DISCORD_BOT_TOKEN=test\nMINISAGO_CHATBOT_OWNER_USER_ID=test\nMEDIA_ACCESS_NOTIFICATION_SECRET=test\n' >"$SECRETS_ROOT/bot-core.env"
 cat >"$temporary/bin/sudo" <<'SCRIPT'
-#!/usr/bin/env bash
+#!/bin/sh
 shift
 case "$1" in
   install|apparmor_parser) exit 0 ;;
@@ -15,16 +15,17 @@ case "$1" in
 esac
 SCRIPT
 cat >"$temporary/bin/findmnt" <<'SCRIPT'
-#!/usr/bin/env bash
+#!/bin/sh
 printf '/dev/loop7\n'
 SCRIPT
 cat >"$temporary/bin/docker" <<'SCRIPT'
-#!/usr/bin/env bash
+#!/bin/sh
 printf '%s\n' "$*" >>"$FAKE_EVENTS"
-if [[ "$*" == *' up '* ]]; then
-  [[ "$*" == *'--wait --wait-timeout 180'* ]] || exit 99
-  if [[ "${FAKE_HEALTH_FAILURE:-}" == 1 ]]; then exit 17; fi
-fi
+case "$*" in
+  *' up '*)
+    case "$*" in *'--wait --wait-timeout 180'*) ;; *) exit 99 ;; esac
+    if [ "${FAKE_HEALTH_FAILURE:-}" = 1 ]; then exit 17; fi ;;
+esac
 SCRIPT
 chmod +x "$temporary/bin/"*
 MINISAGO_IMAGES_PREPULLED=1 "$root/scripts/deploy-minisago"

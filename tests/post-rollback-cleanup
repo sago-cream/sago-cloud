@@ -29,9 +29,13 @@ if grep -Eq 'docker system prune|volume prune' "$cleanup"; then
   exit 1
 fi
 
-if SAGO_CLOUD_ROLLBACK_CLEANUP_CONFIRMED=no "$cleanup" >/dev/null 2>&1; then
+# common.sh probes Docker before the confirmation gate.
+docker() { return 1; }
+export -f docker
+if output="$(SAGO_CLOUD_ROLLBACK_CLEANUP_CONFIRMED=no "$cleanup" 2>&1)"; then
   printf 'post-rollback cleanup ran without explicit confirmation\n' >&2
   exit 1
 fi
+[[ "$output" == *SAGO_CLOUD_ROLLBACK_CLEANUP_CONFIRMED=yes* ]]
 
 printf 'post-rollback cleanup is gated and allowlisted\n'
