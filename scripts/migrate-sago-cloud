@@ -26,6 +26,13 @@ if [[ -e "$new_root" ]]; then
   exit 1
 fi
 
+for helper in scripts/install-postgres-backup-timers jobs/postgres/verify-backup; do
+  if [[ ! -f "$old_operations/$helper" || ! -x "$old_operations/$helper" ]]; then
+    printf 'Cannot migrate without executable %s. No runtime changes made.\n' "$old_operations/$helper" >&2
+    exit 1
+  fi
+done
+
 if [[ "$(id -u)" -eq 0 ]]; then
   SUDO=()
 else

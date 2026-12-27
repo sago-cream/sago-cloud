@@ -72,12 +72,6 @@ for network in "${legacy_networks[@]}"; do
   "${DOCKER[@]}" network rm "$network"
 done
 
-if [[ "$(id -u)" -eq 0 ]]; then
-  SUDO=()
-else
-  SUDO=(sudo -n)
-fi
-
 "${SUDO[@]}" rm -rf -- /home/ubuntu/arm-rehearsal /home/ubuntu/arm-cutover-final
 "${SUDO[@]}" rm -f -- /srv/sago-cloud/secrets/recipe.env
 "${SUDO[@]}" rm -- "$legacy_root"
