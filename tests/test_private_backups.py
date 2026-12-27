@@ -111,6 +111,12 @@ class PrivateBackupTests(unittest.TestCase):
         data = self.exported()
         with tarfile.open(fileobj=io.BytesIO(data)) as archive:
             last = archive.getmembers()[-1]
+        # A record-aligned cut passes the framing check and reaches the final payload.
+        aligned = (last.offset_data // tarfile.RECORDSIZE + 1) * tarfile.RECORDSIZE
+        self.assertLess(aligned, last.offset_data + last.size)
+        with self.assertRaises(tarfile.ReadError):
+            backup.import_backups(data[:aligned], self.target)
+        self.assertFalse(self.target.exists())
         for cut in (last.offset, last.offset_data + last.size - 1):
             with self.subTest(cut=cut):
                 with self.assertRaises((tarfile.ReadError, RuntimeError)):
