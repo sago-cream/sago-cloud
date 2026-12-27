@@ -1,5 +1,7 @@
 import contextlib
 import datetime as dt
+import errno
+import hashlib
 import importlib.util
 import io
 import json
@@ -46,6 +48,13 @@ class PrivateBackupTests(unittest.TestCase):
             copied = self.target / path.relative_to(self.source)
             self.assertEqual(copied.read_bytes(), path.read_bytes())
             self.assertEqual(copied.stat().st_mode & 0o777, 0o600)
+
+    def test_inventory_hashes_large_snapshots_through_the_last_byte(self):
+        path = next(self.source.glob('sago-media/*.sqlite'))
+        data = bytes(range(256)) * 2048 + b'tail'
+        path.write_bytes(data)
+        name = path.relative_to(self.source).as_posix()
+        self.assertEqual(backup.local_manifest(self.source)[name], hashlib.sha256(data).hexdigest())
 
     def test_incremental_copy_reuses_only_verified_snapshots(self):
         backup.import_backups(self.exported(), self.target)
@@ -143,12 +152,82 @@ class PrivateBackupTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'changed'):
                 backup.import_backups(stream.getvalue(), self.target)
 
+    def test_truncated_last_database_does_not_publish_the_first(self):
+        data = self.exported()
+        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+            last = archive.getmembers()[-1]
+        # A record-aligned cut passes the framing check and reaches the final payload.
+        aligned = (last.offset_data // tarfile.RECORDSIZE + 1) * tarfile.RECORDSIZE
+        self.assertLess(aligned, last.offset_data + last.size)
+        with self.assertRaises(tarfile.ReadError):
+            backup.import_backups(data[:aligned], self.target)
+        self.assertFalse(self.target.exists())
+        for cut in (last.offset, last.offset_data + last.size - 1):
+            with self.subTest(cut=cut):
+                with self.assertRaises((tarfile.ReadError, RuntimeError)):
+                    backup.import_backups(data[:cut], self.target)
+                self.assertFalse(self.target.exists())
+
+    def test_export_to_closed_pipe_fails(self):
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, 'wb', buffering=0) as stream:
+            with self.assertRaises(BrokenPipeError):
+                backup.export_backups(self.source, stream)
+
+    def test_disk_full_during_pull_preserves_success_record_and_allows_retry(self):
+        self.target.mkdir()
+        marker = self.target / 'last-success.json'
+        previous = '{"completedAt":"2000-01-01T00:00:00+00:00","files":0}'
+        marker.write_text(previous)
+        sync = os.fsync
+        calls = 0
+
+        def fail_second_sync(fd):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError(errno.ENOSPC, 'No space left on device')
+            sync(fd)
+
+        def export(*args, payload, **kwargs):
+            stream = io.BytesIO()
+            backup.export_backups(self.source, stream, json.loads(payload))
+            return subprocess.CompletedProcess(args, 0, stream.getvalue())
+
+        expected = backup.local_manifest(self.source)
+        with patch.object(backup, 'oracle_connection', return_value=contextlib.nullcontext()), \
+                patch.object(backup, 'run', side_effect=export):
+            with patch.object(os, 'fsync', side_effect=fail_second_sync):
+                with self.assertRaises(OSError) as error:
+                    backup.pull_backups(self.target)
+            self.assertEqual(error.exception.errno, errno.ENOSPC)
+            self.assertEqual(marker.read_text(), previous)
+            for name, digest in backup.local_manifest(self.target).items():
+                self.assertEqual(digest, expected[name])
+            backup.pull_backups(self.target)
+        self.assertEqual(backup.local_manifest(self.target), expected)
+        self.assertEqual(json.loads(marker.read_text())['files'], 2)
+        self.assertEqual(marker.stat().st_mode & 0o777, 0o600)
+
     def test_pending_oauth_tables_are_rejected(self):
         path = next((self.source / 'minisago-mail').glob('*.sqlite'))
         with contextlib.closing(sqlite3.connect(path)) as db:
             db.execute('CREATE TABLE flows (verifier TEXT)')
             db.commit()
         with self.assertRaisesRegex(RuntimeError, 'only encrypted credentials'):
+            self.exported()
+
+    def test_empty_media_snapshot_cannot_be_exported_or_restored(self):
+        media = next(self.source.glob('sago-media/*.sqlite'))
+        media.write_bytes(b'')
+        # Simulate an archive produced by an older exporter with a matching digest.
+        with patch.object(backup, 'verify_database'):
+            data = self.exported()
+        with self.assertRaisesRegex(RuntimeError, 'Empty database'):
+            backup.import_backups(data, self.target)
+        self.assertFalse(self.target.exists())
+        with self.assertRaisesRegex(RuntimeError, 'Empty database'):
             self.exported()
 
     def test_missing_or_stale_backups_fail(self):
