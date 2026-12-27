@@ -70,6 +70,12 @@ grep -Fq '"status":"complete"' "$state/minisago-deploy/latest.json"
 grep -Fq "\"channelId\":\"$channel_id\"" "$state/minisago-deploy/latest.json"
 status_mode="$(stat -c '%a' "$state/minisago-deploy/latest.json" 2>/dev/null || stat -f '%Lp' "$state/minisago-deploy/latest.json")"
 [[ "$status_mode" == "644" ]]
+latest="$state/minisago-deploy/latest.json"
+record="$state/minisago-deploy/$commit.json"
+cmp "$latest" "$record"
+[[ ! "$latest" -ef "$record" ]]
+chmod 0600 "$latest"
+[[ "$(stat -c '%a' "$record" 2>/dev/null || stat -f '%Lp' "$record")" == 644 ]]
 grep -Fq "sha-$commit sha-$commit" "$state/minisago-deploy/$commit.log"
 [[ "$(grep -c '^manifest inspect .*minisago-worker:' "$FAKE_IMAGE_EVENTS")" == 2 ]]
 [[ "$(grep -c '^pull ' "$FAKE_IMAGE_EVENTS")" == 2 ]]
@@ -96,6 +102,8 @@ for failure in missing pull health; do
   fi
   [[ "$(cat "$temporary/response")" == "accepted $commit" ]]
   grep -Fq '"status":"failed"' "$state/minisago-deploy/latest.json"
+  cmp "$latest" "$record"
+  [[ "$(stat -c '%a' "$latest" 2>/dev/null || stat -f '%Lp' "$latest")" == 644 ]]
   if [[ "$failure" != health ]] && grep -Fqx deploy "$FAKE_IMAGE_EVENTS"; then
     printf 'services restarted after %s failure\n' "$failure" >&2
     exit 1
@@ -128,6 +136,24 @@ if printf 'deploy %040d\n' 1 | STATE_ROOT="$state" MINISAGO_DEPLOY_FLOCK_COMMAND
   echo 'unmerged commit was accepted' >&2; exit 1
 fi
 grep -Fqx 'denied commit-is-not-origin-main' "$temporary/response"
+
+# A failed compatibility publication must not acknowledge or start a release.
+cat >"$temporary/bin/mv" <<'SCRIPT'
+#!/bin/sh
+case "$*" in *latest.json) exit 73 ;; esac
+exec /bin/mv "$@"
+SCRIPT
+chmod +x "$temporary/bin/mv"
+cp "$latest" "$temporary/before"
+: >"$FAKE_IMAGE_EVENTS"
+if printf 'deploy %s\n' "$commit" | OPERATIONS_ROOT="$operations" STATE_ROOT="$state" MINISAGO_DEPLOY_FLOCK_COMMAND=true "$handler" >"$temporary/response"; then
+  echo 'accepted a failed status publication' >&2; exit 1
+fi
+[[ ! -s "$temporary/response" && ! -s "$FAKE_IMAGE_EVENTS" ]]
+cmp "$temporary/before" "$latest"
+grep -Fq '"status":"failed"' "$record"
+grep -Fq '"exitCode":73' "$record"
+! compgen -G "$state/minisago-deploy/.status.*" >/dev/null || exit 1
 
 grep -Fqx 'ListenStream=/run/sago-cloud/minisago-deploy.sock' "$socket_unit"
 grep -Fqx 'DirectoryMode=0755' "$socket_unit"
