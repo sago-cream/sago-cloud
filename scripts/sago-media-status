@@ -5,6 +5,28 @@ shopt -s nullglob
 media_root="${MEDIA_ROOT:-/srv/sago-media}"
 failed=0
 
+batch_count() {
+  if shopt -q nocasematch || [[ -n "${GLOBIGNORE:-}" ]]; then
+    return 1
+  fi
+  # Bash ranges can include non-ASCII characters under other collations.
+  case "${LC_ALL:-${LC_COLLATE:-${LANG:-C}}}" in
+    C|POSIX|C.UTF-8|C.utf8) ;;
+    *) return 1 ;;
+  esac
+  local root="$media_root"
+  [[ "$root" == /* ]] || root="./$root"
+  local shards=("$root"/[0-9a-f][0-9a-f])
+  if (( ${#shards[@]} == 0 )); then
+    echo 0
+    return
+  fi
+  # Preserve file symlinks and trailing LF trimming. pipefail discards partial
+  # counts on traversal errors. Unsupported tools and no matches fall back.
+  find -H "${shards[@]}" -mindepth 1 -maxdepth 1 -xtype f -printf '%f\0' |
+    LC_ALL=C grep -Pzxc '[0-9a-f]{64}\.(gif|jpeg|jpg|mp4|png|webm|webp)\n*'
+}
+
 printf '[sago-media]\n'
 if mounted_source="$(findmnt -rn -o SOURCE --mountpoint "$media_root" 2>/dev/null)"; then
   case "$mounted_source" in
@@ -23,15 +45,17 @@ if [ -d "$media_root" ]; then
   usage="$(df -P "$media_root" | awk 'NR == 2 { print $5 }')"
   printf 'capacity: %s\n' "$usage"
 
-  media_count=0
-  for media_path in "$media_root"/[0-9a-f][0-9a-f]/*; do
-    [ -f "$media_path" ] || continue
-    filename="${media_path##*/}"
-    # Preserve the trailing-newline trimming of the former command substitution.
-    while [[ "$filename" == *$'\n' ]]; do filename="${filename%$'\n'}"; done
-    [[ "$filename" =~ ^[0-9a-f]{64}\.(gif|jpeg|jpg|mp4|png|webm|webp)$ ]] || continue
-    media_count=$((media_count + 1))
-  done
+  if ! media_count="$(batch_count 2>/dev/null)" || [[ ! "$media_count" =~ ^[0-9]+$ ]]; then
+    media_count=0
+    for media_path in "$media_root"/[0-9a-f][0-9a-f]/*; do
+      [ -f "$media_path" ] || continue
+      filename="${media_path##*/}"
+      # Preserve the trailing-newline trimming of the former command substitution.
+      while [[ "$filename" == *$'\n' ]]; do filename="${filename%$'\n'}"; done
+      [[ "$filename" =~ ^[0-9a-f]{64}\.(gif|jpeg|jpg|mp4|png|webm|webp)$ ]] || continue
+      media_count=$((media_count + 1))
+    done
+  fi
   reference_count=0
   pin_count=0
   if [ -d "$media_root/.refs" ]; then
