@@ -1,18 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-cleanup="$repo_root/scripts/prune-docker-images"
-timer="$repo_root/systemd/sago-cloud-docker-cleanup.timer"
-
-grep -Fq 'image prune --all --force' "$cleanup"
-grep -Fq 'builder prune --force' "$cleanup"
-grep -Fq 'DOCKER_IMAGE_RETENTION:-720h' "$cleanup"
-grep -Fq 'docker info' "$cleanup"
-if grep -Eq 'volume prune|system prune|container prune' "$cleanup"; then
-  printf 'Docker cleanup must not remove volumes or containers.\n' >&2
-  exit 1
-fi
-grep -Fq 'OnCalendar=Sun' "$timer"
-
-printf 'Docker cleanup removes only unused images and build cache older than 30 days\n'
+cd "$(dirname -- "$0")/.."
+unit=systemd/sago-cloud-docker-cleanup
+grep -Fxq 'OnCalendar=*-*-* 05:00:00' "$unit.timer"
+grep -Fxq 'ExecStart=/usr/local/libexec/sago-cloud-minisago-image-retention --apply' "$unit.service"
+grep -Fq 'date +%%u)" = 7 ]; then docker builder prune --force --filter until=720h' "$unit.service.d/weekly-builder.conf"
+grep -Fq '/etc/systemd/system/sago-cloud-docker-cleanup.service.d/weekly-builder.conf' scripts/install-docker-cleanup-timer
+bash -n scripts/install-docker-cleanup-timer
+python3 tests/test_docker_cleanup.py

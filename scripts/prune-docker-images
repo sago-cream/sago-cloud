@@ -1,13 +1,71 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/usr/bin/python3
+"""Retain the live and previous successful MiniSago release per repository."""
+import argparse
+import fcntl
+import json
+import re
+import subprocess
+from pathlib import Path
 
-if docker info >/dev/null 2>&1; then DOCKER=(docker); else DOCKER=(sudo -n docker); fi
+SHA = re.compile("[0-9a-f]{40}")
+STATE = Path("/srv/sago-cloud/state/minisago-deploy")
 
-retention="${DOCKER_IMAGE_RETENTION:-720h}"
-if [[ ! "$retention" =~ ^[1-9][0-9]*h$ ]]; then
-  printf 'DOCKER_IMAGE_RETENTION must be a positive number of hours.\n' >&2
-  exit 1
-fi
 
-"${DOCKER[@]}" image prune --all --force --filter "until=$retention"
-"${DOCKER[@]}" builder prune --force --filter "until=$retention"
+def docker(*args):
+    return subprocess.check_output(["docker", *args], text=True).splitlines()
+
+
+def cleanup(state, apply):
+    history = {}
+    for path in state.glob("*.json"):
+        if SHA.fullmatch(path.stem):
+            record = json.loads(path.read_text())
+            if record["status"] == "complete" and record["commit"] == path.stem:
+                history[path.stem] = record["updatedAt"]
+
+    containers = docker("ps", "-aq", "--no-trunc")
+    if not containers:
+        return
+    used = docker("container", "inspect", "--format",
+                  "{{.State.Running}} {{.Config.Image}} {{.Image}}", *containers)
+    protected = {line.split()[-1] for line in used}
+    images = docker("image", "ls", "--no-trunc", "--format",
+                    "{{.Repository}}:{{.Tag}} {{.ID}}")
+    for suffix in ("", "-worker", "-fx-cli", "-ccxp"):
+        prefix = f"ghcr.io/sago-cream/minisago{suffix}:sha-"
+        tags = {tag[len(prefix):]: image for tag, image in map(str.split, images)
+                if tag.startswith(prefix) and SHA.fullmatch(tag[len(prefix):])}
+        releases = sorted(tags.keys() & history.keys(), key=history.get, reverse=True)
+        live = {sha for sha, image in tags.items() if f"true {prefix}{sha} {image}" in used}
+        if len(releases) < 2 or live != {releases[0]}:
+            print(prefix, "skip, no verified pair")
+            continue
+
+        rollback = releases[1]
+        print(prefix, "keep", releases[:2])
+        for sha, image in tags.items():
+            if image in protected or image == tags[rollback]:
+                continue
+            if sha in history and history[sha] >= history[rollback]:
+                continue
+            print("remove" if apply else "would remove", prefix + sha, flush=True)
+            if apply:
+                docker("image", "rm", prefix + sha)
+
+
+def main(state=STATE):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apply", action="store_true", help="remove eligible local tags")
+    args = parser.parse_args()
+    # Share the deploy receiver's lock through inspection and removal.
+    with (state / "lock").open() as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("Skipping cleanup during deployment")
+            return
+        cleanup(state, args.apply)
+
+
+if __name__ == "__main__":
+    main()
