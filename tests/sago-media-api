@@ -27,6 +27,8 @@ grep -Fq 'compose_pull sago-media-api' "$deployer"
 grep -Fq 'MEDIA_GITHUB_CLIENT_SECRET' "$deployer"
 grep -Fq 'MEDIA_ACCESS_NOTIFICATION_SECRET' "$deployer"
 grep -Fq 'MEDIA_ACCESS_NOTIFICATION_URL=http://bot-core:3000/api/internal/media-access-request' "$deployer"
+grep -Fq 'Media access notifications must use the private bot-core endpoint.' "$deployer"
+grep -Fq 'Media public URLs must use HTTPS' "$deployer"
 grep -Fq '^MEDIA_BASE_URL=https://' "$deployer"
 grep -Fq '^MEDIA_PUBLIC_URL=https://' "$deployer"
 grep -Fq 'systemctl enable --now' "$deployer"
@@ -40,6 +42,20 @@ grep -Fq 'sago-cloud-media-backup.timer' "$installer"
 
 if grep -Eq '(^|[[:space:]])(build|ports):' "$compose"; then
   printf 'Media deployment must pull an image and publish no host ports\n' >&2
+  exit 1
+fi
+
+if [ -e "$repo_root/services/sago-media-api/server.ts" ] ||
+  [ -e "$repo_root/services/sago-media-api/Dockerfile" ]; then
+  printf 'Media application source must not live in sago-cloud\n' >&2
+  exit 1
+fi
+
+if find "$repo_root/scripts" -maxdepth 1 -type f \
+  \( -name 'sago-media-upload' -o -name 'sago-media-optimize' -o \
+  -name 'sago-media-pin' -o -name 'sago-media-prune' -o \
+  -name 'sago-media-verify' -o -name 'sago-media-token' \) | grep -q .; then
+  printf 'Media product commands must not live in sago-cloud\n' >&2
   exit 1
 fi
 

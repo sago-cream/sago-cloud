@@ -34,6 +34,8 @@ for compose_file in "${frontend_files[@]}"; do
   assert_absent "$compose_file" 'sago_cloud_data'
 done
 
+assert_absent scripts/lib/common.sh 'sago_cloud_postgres-data'
+assert_absent scripts/deploy.mjs '"postgres"'
 assert_contains services/obi/compose.yaml '127.0.0.1:5984:5984'
 assert_absent services/obi/compose.yaml '0.0.0.0:5984:5984'
 
@@ -41,8 +43,12 @@ assert_contains services/minisago-worker/compose.yaml 'name: ${EDGE_NETWORK_NAME
 assert_absent services/minisago-worker/compose.yaml 'sago_cloud_data'
 assert_contains services/minisago-worker/compose.yaml 'MINISAGO_WORKER_CAPABILITIES: chat'
 assert_contains services/minisago-worker/compose.yaml '/srv/sago-cloud/secrets/minisago-worker.env'
+assert_absent services/minisago-worker/compose.yaml '/srv/sago-cloud/secrets/minisago-worker-read.env'
+assert_absent services/minisago-worker/compose.yaml '/srv/sago-cloud/secrets/minisago-worker-write.env'
 assert_contains services/minisago-worker/compose.yaml 'minisago-github:/home/bun/.config/gh'
 assert_contains services/minisago-worker/compose.yaml 'minisago-workspace:/workspace'
+assert_absent services/minisago-worker/compose.yaml 'minisago-github-read:/home/bun/.config/gh-read'
+assert_absent services/minisago-worker/compose.yaml 'minisago-github-write:/home/bun/.config/gh-write'
 
 assert_contains env/sago-media-api.env.example 'MEDIA_ACCESS_NOTIFICATION_URL=http://bot-core:3000/api/internal/media-access-request'
 assert_contains env/sago-media-api.env.example 'MEDIA_ACCESS_NOTIFICATION_SECRET='
