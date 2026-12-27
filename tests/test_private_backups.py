@@ -68,6 +68,38 @@ class PrivateBackupTests(unittest.TestCase):
         backup.import_backups(repaired.getvalue(), self.target)
         self.assertEqual(backup.local_manifest(self.target), known)
 
+    def test_unchanged_files_still_count_toward_export_limit(self):
+        known = backup.local_manifest(self.source)
+        total = sum((self.source / name).stat().st_size for name in known)
+        stream = io.BytesIO()
+        with patch.object(backup, 'MAX_ARCHIVE', total - 1):
+            with self.assertRaisesRegex(RuntimeError, 'size limit'):
+                backup.export_backups(self.source, stream, known)
+        self.assertEqual(stream.getvalue(), b'')
+
+    def test_missing_mail_precedes_oversized_media(self):
+        (self.source / 'minisago-mail').rename(self.source / 'missing')
+        stream = io.BytesIO()
+        with patch.object(backup, 'MAX_ARCHIVE', 1):
+            with self.assertRaisesRegex(RuntimeError, 'Missing or stale minisago-mail'):
+                backup.export_backups(self.source, stream)
+        self.assertEqual(stream.getvalue(), b'')
+
+    def test_dropped_incremental_transfer_can_be_retried(self):
+        class DroppedConnection(io.BytesIO):
+            def write(self, data):
+                super().write(data[:512])
+                raise BrokenPipeError()
+
+        known = backup.local_manifest(self.source)
+        known.pop(next(iter(known)))
+        with self.assertRaises(BrokenPipeError):
+            backup.export_backups(self.source, DroppedConnection(), known)
+        retry = io.BytesIO()
+        backup.export_backups(self.source, retry, known)
+        with tarfile.open(fileobj=io.BytesIO(retry.getvalue())) as archive:
+            self.assertEqual(len(archive.getnames()), 2)
+
     def test_corrupt_transfer_is_rejected_before_publication(self):
         data = self.exported().replace(b'encrypted', b'corrupted', 1)
         with self.assertRaisesRegex(RuntimeError, 'checksum'):

@@ -65,6 +65,8 @@ def local_manifest(root):
 def export_backups(root, output, known=None):
     now = dt.datetime.now(UTC)
     entries = {}
+    manifest = {}
+    total = 0
     for directory in ('sago-media', 'minisago-mail'):
         paths = [path for path in (root / directory).glob('*.sqlite')
                  if NAMES.fullmatch(path.relative_to(root).as_posix())]
@@ -77,12 +79,15 @@ def export_backups(root, output, known=None):
             if path.is_symlink():
                 raise RuntimeError('Unexpected backup symlink')
             verify_database(path, mail=directory == 'minisago-mail')
-            entries[name] = path.read_bytes()
-    if sum(map(len, entries.values())) > MAX_ARCHIVE:
+            data = path.read_bytes()
+            total += len(data)
+            manifest[name] = hashlib.sha256(data).hexdigest()
+            if not known or known.get(name) != manifest[name]:
+                entries[name] = data
+            # Release unchanged bytes before reading the next snapshot.
+            del data
+    if total > MAX_ARCHIVE:
         raise RuntimeError('Backup export exceeds size limit')
-    manifest = {name: hashlib.sha256(data).hexdigest() for name, data in entries.items()}
-    if known:
-        entries = {name: data for name, data in entries.items() if known.get(name) != manifest[name]}
     with tarfile.open(fileobj=output, mode='w|') as archive:
         inventory = json.dumps(manifest).encode()
         if len(inventory) > MAX_FRAMING:
