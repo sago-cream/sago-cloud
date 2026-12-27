@@ -22,12 +22,18 @@ for legacy_volume in "${legacy_volumes[@]}"; do
   cloud_volume="${legacy_volume/platform_/sago_cloud_}"
   grep -Fqx "  $legacy_volume:$cloud_volume" "$migration"
 
-  grep -Fqx "  $cloud_volume" "$common"
+  # PostgreSQL is migrated for recovery but is no longer an active volume.
+  if [[ "$legacy_volume" == platform_postgres-data ]]; then
+    if grep -Fqx "  $cloud_volume" "$common"; then exit 1; fi
+  else
+    grep -Fqx "  $cloud_volume" "$common"
+  fi
 done
 
 grep -Fq 'ln -s -- "$new_root" "$old_root"' "$migration"
 grep -Fq 'dev.hsichen.platform.managed=true' "$migration"
 grep -Fq 'com.docker.compose.project=platform-postgres' "$migration"
+grep -Fq 'pg_restore --list' "$migration"
 if grep -Fq '"$old_root/jobs/postgres/backup"' "$migration"; then
   printf 'migration backup depends on already-renamed Compose paths\n' >&2
   exit 1

@@ -3,12 +3,6 @@ set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
-if [ "$(id -u)" -eq 0 ]; then
-  SUDO=()
-else
-  SUDO=(sudo -n)
-fi
-
 if ! "${SUDO[@]}" test -s "$SECRETS_ROOT/sago-media-api.env"; then
   printf 'Create %s/sago-media-api.env before deploying the Sago Media API.\n' \
     "$SECRETS_ROOT" >&2

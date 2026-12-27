@@ -2,7 +2,6 @@
 set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
-if [[ "$(id -u)" -eq 0 ]]; then SUDO=(); else SUDO=(sudo -n); fi
 
 # Recovery now uses Git on the Mac and Bitwarden for credentials.
 # Keep the old snapshot tooling available only as an explicit opt-in.

@@ -21,46 +21,48 @@ export FAKE_IMAGE_MISSING="$temporary/missing-image"
 export MINISAGO_IMAGE_RETRY_SECONDS=0
 export FAKE_MAIN=0123456789abcdef0123456789abcdef01234567
 cat >"$temporary/bin/git" <<'SCRIPT'
-#!/usr/bin/env bash
+#!/bin/sh
 printf '%s\trefs/heads/main\n' "$FAKE_MAIN"
 SCRIPT
 chmod +x "$temporary/bin/git"
 cat >"$temporary/bin/timeout" <<'SCRIPT'
-#!/usr/bin/env bash
+#!/bin/sh
 shift
 exec "$@"
 SCRIPT
 cat >"$temporary/bin/docker" <<'SCRIPT'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ "$1" == info ]]; then exit 0; fi
+#!/bin/sh
+set -eu
+if [ "$1" = info ]; then exit 0; fi
 printf '%s\n' "$*" >>"$FAKE_IMAGE_EVENTS"
-if [[ "$1" == manifest && "$*" == *minisago-worker:* && -f "$FAKE_IMAGE_MISSING" ]]; then
-  if [[ "$(cat "$FAKE_IMAGE_MISSING")" == permanent ]]; then exit 1; fi
-  rm "$FAKE_IMAGE_MISSING"
-  exit 1
-fi
-if [[ "$1" == pull && "${FAKE_PULL_FAILURE:-}" == true ]]; then exit 1; fi
+case "$*" in
+  manifest*minisago-worker:*)
+    if [ -f "$FAKE_IMAGE_MISSING" ]; then
+      read -r failure <"$FAKE_IMAGE_MISSING"
+      if [ "$failure" != permanent ]; then rm "$FAKE_IMAGE_MISSING"; fi
+      exit 1
+    fi ;;
+  pull*) if [ "${FAKE_PULL_FAILURE:-}" = true ]; then exit 1; fi ;;
+esac
 SCRIPT
 chmod +x "$temporary/bin/timeout" "$temporary/bin/docker"
 printf 'transient\n' >"$FAKE_IMAGE_MISSING"
 
 cat >"$operations/scripts/deploy-minisago" <<'SCRIPT'
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+set -eu
 printf '%s %s\n' "$BOT_CORE_IMAGE_TAG" "$MINISAGO_WORKER_IMAGE_TAG"
 printf 'deploy\n' >>"$FAKE_IMAGE_EVENTS"
-if [[ "${FAKE_HEALTH_FAILURE:-}" == true ]]; then exit 17; fi
+if [ "${FAKE_HEALTH_FAILURE:-}" = true ]; then exit 17; fi
 SCRIPT
 chmod +x "$operations/scripts/deploy-minisago"
 
-commit=0123456789abcdef0123456789abcdef01234567
+commit="$FAKE_MAIN"
 channel_id=1282936453134815275
 response="$(
   printf 'deploy %s %s\n' "$commit" "$channel_id" |
     OPERATIONS_ROOT="$operations" \
       STATE_ROOT="$state" \
-      MINISAGO_DEPLOY_DELAY_SECONDS=0 \
       MINISAGO_DEPLOY_FLOCK_COMMAND=true \
       "$handler"
 )"
@@ -70,6 +72,12 @@ grep -Fq '"status":"complete"' "$state/minisago-deploy/latest.json"
 grep -Fq "\"channelId\":\"$channel_id\"" "$state/minisago-deploy/latest.json"
 status_mode="$(stat -c '%a' "$state/minisago-deploy/latest.json" 2>/dev/null || stat -f '%Lp' "$state/minisago-deploy/latest.json")"
 [[ "$status_mode" == "644" ]]
+latest="$state/minisago-deploy/latest.json"
+record="$state/minisago-deploy/$commit.json"
+cmp "$latest" "$record"
+[[ ! "$latest" -ef "$record" ]]
+chmod 0600 "$latest"
+[[ "$(stat -c '%a' "$record" 2>/dev/null || stat -f '%Lp' "$record")" == 644 ]]
 grep -Fq "sha-$commit sha-$commit" "$state/minisago-deploy/$commit.log"
 [[ "$(grep -c '^manifest inspect .*minisago-worker:' "$FAKE_IMAGE_EVENTS")" == 2 ]]
 [[ "$(grep -c '^pull ' "$FAKE_IMAGE_EVENTS")" == 2 ]]
@@ -89,13 +97,15 @@ for failure in missing pull health; do
   fi
   if printf 'deploy %s %s\n' "$commit" "$channel_id" |
     OPERATIONS_ROOT="$operations" STATE_ROOT="$state" \
-      MINISAGO_DEPLOY_DELAY_SECONDS=0 MINISAGO_DEPLOY_FLOCK_COMMAND=true \
+      MINISAGO_DEPLOY_FLOCK_COMMAND=true \
       MINISAGO_IMAGE_WAIT_SECONDS=0 "$handler" >"$temporary/response"; then
     printf 'deployment unexpectedly succeeded after %s failure\n' "$failure" >&2
     exit 1
   fi
   [[ "$(cat "$temporary/response")" == "accepted $commit" ]]
   grep -Fq '"status":"failed"' "$state/minisago-deploy/latest.json"
+  cmp "$latest" "$record"
+  [[ "$(stat -c '%a' "$latest" 2>/dev/null || stat -f '%Lp' "$latest")" == 644 ]]
   if [[ "$failure" != health ]] && grep -Fqx deploy "$FAKE_IMAGE_EVENTS"; then
     printf 'services restarted after %s failure\n' "$failure" >&2
     exit 1
@@ -128,6 +138,24 @@ if printf 'deploy %040d\n' 1 | STATE_ROOT="$state" MINISAGO_DEPLOY_FLOCK_COMMAND
   echo 'unmerged commit was accepted' >&2; exit 1
 fi
 grep -Fqx 'denied commit-is-not-origin-main' "$temporary/response"
+
+# A failed compatibility publication must not acknowledge or start a release.
+cat >"$temporary/bin/mv" <<'SCRIPT'
+#!/bin/sh
+case "$*" in *latest.json) exit 73 ;; esac
+exec /bin/mv "$@"
+SCRIPT
+chmod +x "$temporary/bin/mv"
+cp "$latest" "$temporary/before"
+: >"$FAKE_IMAGE_EVENTS"
+if printf 'deploy %s\n' "$commit" | OPERATIONS_ROOT="$operations" STATE_ROOT="$state" MINISAGO_DEPLOY_FLOCK_COMMAND=true "$handler" >"$temporary/response"; then
+  echo 'accepted a failed status publication' >&2; exit 1
+fi
+[[ ! -s "$temporary/response" && ! -s "$FAKE_IMAGE_EVENTS" ]]
+cmp "$temporary/before" "$latest"
+grep -Fq '"status":"failed"' "$record"
+grep -Fq '"exitCode":73' "$record"
+! compgen -G "$state/minisago-deploy/.status.*" >/dev/null || exit 1
 
 grep -Fqx 'ListenStream=/run/sago-cloud/minisago-deploy.sock' "$socket_unit"
 grep -Fqx 'DirectoryMode=0755' "$socket_unit"

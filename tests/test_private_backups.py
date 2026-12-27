@@ -69,6 +69,38 @@ class PrivateBackupTests(unittest.TestCase):
         backup.import_backups(repaired.getvalue(), self.target)
         self.assertEqual(backup.local_manifest(self.target), known)
 
+    def test_unchanged_files_still_count_toward_export_limit(self):
+        known = backup.local_manifest(self.source)
+        total = sum((self.source / name).stat().st_size for name in known)
+        stream = io.BytesIO()
+        with patch.object(backup, 'MAX_ARCHIVE', total - 1):
+            with self.assertRaisesRegex(RuntimeError, 'size limit'):
+                backup.export_backups(self.source, stream, known)
+        self.assertEqual(stream.getvalue(), b'')
+
+    def test_missing_mail_precedes_oversized_media(self):
+        (self.source / 'minisago-mail').rename(self.source / 'missing')
+        stream = io.BytesIO()
+        with patch.object(backup, 'MAX_ARCHIVE', 1):
+            with self.assertRaisesRegex(RuntimeError, 'Missing or stale minisago-mail'):
+                backup.export_backups(self.source, stream)
+        self.assertEqual(stream.getvalue(), b'')
+
+    def test_dropped_incremental_transfer_can_be_retried(self):
+        class DroppedConnection(io.BytesIO):
+            def write(self, data):
+                super().write(data[:512])
+                raise BrokenPipeError()
+
+        known = backup.local_manifest(self.source)
+        known.pop(next(iter(known)))
+        with self.assertRaises(BrokenPipeError):
+            backup.export_backups(self.source, DroppedConnection(), known)
+        retry = io.BytesIO()
+        backup.export_backups(self.source, retry, known)
+        with tarfile.open(fileobj=io.BytesIO(retry.getvalue())) as archive:
+            self.assertEqual(len(archive.getnames()), 2)
+
     def test_corrupt_transfer_is_rejected_before_publication(self):
         data = self.exported().replace(b'encrypted', b'corrupted', 1)
         with self.assertRaisesRegex(RuntimeError, 'checksum'):
@@ -140,6 +172,66 @@ class PrivateBackupTests(unittest.TestCase):
         path.rename(path.with_name('mail-20200101T000000Z.sqlite'))
         with self.assertRaisesRegex(RuntimeError, 'stale minisago-mail'):
             self.exported()
+
+    def test_payload_limit_excludes_tar_framing(self):
+        size = sum(p.stat().st_size for p in self.source.glob('*/*.sqlite'))
+        with patch.object(backup, 'MAX_ARCHIVE', size):
+            data = self.exported()
+            self.assertGreater(len(data), size)
+            self.assertEqual(backup.import_backups(data, self.target), 2)
+        delta = io.BytesIO()
+        backup.export_backups(self.source, delta, backup.local_manifest(self.target))
+        with patch.object(backup, 'MAX_ARCHIVE', size - 1):
+            with self.assertRaisesRegex(RuntimeError, 'payload exceeds'):
+                backup.import_backups(delta.getvalue(), self.target)
+            with self.assertRaisesRegex(RuntimeError, 'size limit'):
+                backup.import_backups(data, self.root / 'oversize')
+            self.assertFalse((self.root / 'oversize').exists())
+
+    def test_incomplete_tar_and_excess_wire_bytes_are_rejected(self):
+        data = self.exported()
+        with self.assertRaises((tarfile.ReadError, RuntimeError)):
+            backup.import_backups(data[:-1], self.target)
+        with self.assertRaisesRegex(RuntimeError, 'trailer'):
+            backup.import_backups(data[:-1] + b'x', self.target)
+        with patch.object(backup, 'MAX_ARCHIVE', len(data)):
+            with self.assertRaisesRegex(RuntimeError, 'transfer exceeds'):
+                backup.import_backups(data + bytes(1024 * 1024 + 1), self.target)
+        self.assertFalse(self.target.exists())
+
+    def test_failed_publication_removes_staging_files(self):
+        data = self.exported()
+        for operation in ('fsync', 'replace'):
+            with self.subTest(operation=operation):
+                with patch.object(os, operation, side_effect=OSError('disk full')):
+                    with self.assertRaisesRegex(OSError, 'disk full'):
+                        backup.import_backups(data, self.target)
+                self.assertEqual(list(self.target.glob('*/*')), [])
+        self.assertEqual(backup.import_backups(data, self.target), 2)
+
+    def test_second_file_and_marker_failures_leave_no_staging_files(self):
+        self.target.mkdir()
+        marker = self.target / 'last-success.json'
+        marker.write_text('previous')
+        result = subprocess.CompletedProcess([], 0, self.exported())
+        replace = os.replace
+
+        def fail_publication(source, target):
+            if target == blocked:
+                raise OSError('publication failed')
+            replace(source, target)
+
+        mail = self.target / 'minisago-mail' / ('mail-' + self.stamp + '.sqlite')
+        with patch.object(backup, 'oracle_connection', return_value=contextlib.nullcontext()), \
+                patch.object(backup, 'run', return_value=result):
+            for blocked in (mail, marker):
+                with self.subTest(blocked=blocked), patch.object(os, 'replace', side_effect=fail_publication):
+                    with self.assertRaisesRegex(OSError, 'publication failed'):
+                        backup.pull_backups(self.target, force=True)
+                    self.assertEqual(marker.read_text(), 'previous')
+                    self.assertEqual(mail.exists(), blocked == marker)
+                    extras = {p.name for p in self.target.rglob('*') if p.is_file() and p.suffix != '.sqlite'}
+                    self.assertEqual(extras, {'.pull.lock', marker.name})
 
     def test_expiry_uses_snapshot_date_and_leaves_current_files(self):
         old = self.target / 'sago-media/media-20200101T000000Z.sqlite'

@@ -13,4 +13,29 @@ grep -Fq 'SAGO_CLOUD_RESTORE_CONFIRMED=yes' "$verify"
 grep -Fq 'http://127.0.0.1:5984/_all_dbs' "$verify"
 grep -Fq 'PRAGMA integrity_check' "$verify"
 
-printf 'State backups are consistent and restore-tested\n'
+temporary="$(mktemp -d)"
+trap 'rm -rf -- "$temporary"' EXIT
+export OPERATIONS_ROOT="$temporary" BACKUPS_ROOT="$temporary/backups"
+mkdir "$temporary/scripts"
+cat >"$temporary/scripts/export-volume" <<'SCRIPT'
+#!/usr/bin/env bash
+echo "$1" >> "$OPERATIONS_ROOT/exports"
+SCRIPT
+chmod +x "$temporary/scripts/export-volume"
+docker() {
+  case "$*" in
+    info) return 0 ;;
+    *" ps --status running --quiet") return "$PS_STATUS" ;;
+    *) return 99 ;;
+  esac
+}
+export -f docker
+
+if PS_STATUS=17 "$backup" >/dev/null; then
+  echo 'Backup continued after a failed status query' >&2
+  exit 1
+fi
+[[ ! -e "$temporary/exports" ]]
+PS_STATUS=0 "$backup" >/dev/null
+[[ "$(wc -l < "$temporary/exports")" -eq 3 ]]
+printf 'Volume backup distinguishes stopped stacks from failed status queries\n'

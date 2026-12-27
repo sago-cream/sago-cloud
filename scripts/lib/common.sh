@@ -28,6 +28,11 @@ VOLUME_NAMES=(
 export OPERATIONS_ROOT SAGO_CLOUD_ROOT SECRETS_ROOT BACKUPS_ROOT STATE_ROOT
 export EDGE_NETWORK_NAME DATA_NETWORK_NAME
 
+SUDO=()
+if (( EUID != 0 )); then
+  SUDO=(sudo -n)
+fi
+
 if docker info >/dev/null 2>&1; then
   DOCKER=(docker)
 else

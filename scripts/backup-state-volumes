@@ -17,10 +17,10 @@ install -d -m 0700 "$backup_dir"
 backup_stack() {
   local stack="$1"
   shift
-  local was_running=false
+  local running
 
-  if [[ -n "$(compose "$stack" ps --status running --quiet)" ]]; then
-    was_running=true
+  running="$(compose "$stack" ps --status running --quiet)"
+  if [[ -n "$running" ]]; then
     compose "$stack" stop
   fi
 
@@ -34,7 +34,7 @@ backup_stack() {
     fi
   done
 
-  if [[ "$was_running" == true ]]; then
+  if [[ -n "$running" ]]; then
     compose "$stack" start
   fi
 
