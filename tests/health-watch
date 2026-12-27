@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+fixture=$(mktemp -d ./.health-test.XXXXXXXX)
+trap 'rm -rf "$fixture"' EXIT
+export PATH="$PWD/$fixture:/usr/bin:/bin" HEALTH_WATCH_STATE_DIR="$fixture/state" log="$fixture/log"
+cat > "$fixture/docker" <<'SH'
+#!/bin/sh
+echo "$*" >> "$log"
+
+case "$1" in
+  info) exit 0 ;;
+  ps)
+    case "$*" in *'--filter label=dev.hsichen.sago-cloud.managed=true'*) ;; *) exit 2 ;; esac
+    case "$*" in *'--filter health=unhealthy'*) ;; *) seq "$count"; if [ "${late:-}" = yes ]; then echo bad; fi ;; esac
+    if [ -n "${candidate:-}" ]; then echo "$candidate"; fi
+    if [ "${drop:-}" = yes ]; then exit 1; fi
+    ;;
+  inspect)
+    case "$*" in
+      *Name*) echo /api ;;
+      *' bad') echo unhealthy ;;
+      *) echo healthy ;;
+    esac ;;
+  restart) test "$2" = bad ;;
+  *) exit 2 ;;
+esac
+SH
+chmod +x "$fixture/docker"
+export count=7
+watcher=scripts/restart-unhealthy-services
+# A service healthy at listing can be unhealthy by the time it is inspected.
+late=yes bash "$watcher"
+grep -qx 'restart bad' "$log"
+test -s "$HEALTH_WATCH_STATE_DIR/api.last-restart"
+test "$(grep -c '^inspect .*State.Health' "$log")" -eq 8
+candidate=bad bash "$watcher"
+test "$(grep -cx 'restart bad' "$log")" -eq 1
+candidate=recovered bash "$watcher"
+grep -q '^inspect .* recovered$' "$log"
+test "$(grep -c '^restart ' "$log")" -eq 1
+
+# Match the original streaming loop even if the listing fails after yielding IDs.
+rm "$HEALTH_WATCH_STATE_DIR/api.last-restart"
+candidate=bad drop=yes bash "$watcher"
+test "$(grep -cx 'restart bad' "$log")" -eq 2
+test -s "$HEALTH_WATCH_STATE_DIR/api.last-restart"
