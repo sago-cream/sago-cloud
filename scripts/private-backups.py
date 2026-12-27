@@ -21,6 +21,8 @@ import time
 UTC = dt.timezone.utc
 RETENTION = dt.timedelta(days=30)
 MAX_ARCHIVE = 256 * 1024 * 1024
+# Allow bounded space for the manifest, tar headers and record padding.
+MAX_FRAMING = 1024 * 1024
 NAMES = re.compile(r'(sago-media/media|minisago-mail/mail)-([0-9]{8}T[0-9]{6}Z)\.sqlite')
 PERSONAL_TAILNET = 'sago-cream.github'
 LABEL = 'dev.hsichen.sago-cloud-private-backups'
@@ -82,23 +84,57 @@ def export_backups(root, output, known=None):
     if known:
         entries = {name: data for name, data in entries.items() if known.get(name) != manifest[name]}
     with tarfile.open(fileobj=output, mode='w|') as archive:
-        for name, data in [('manifest.json', json.dumps(manifest).encode()), *entries.items()]:
+        inventory = json.dumps(manifest).encode()
+        if len(inventory) > MAX_FRAMING:
+            raise RuntimeError('Backup manifest exceeds size limit')
+        members = [('manifest.json', inventory), *entries.items()]
+        # All names fit a single tar header. Include both end blocks before rounding.
+        block = tarfile.BLOCKSIZE
+        size = 2 * block + sum(block + len(data) + (-len(data) % block) for _, data in members)
+        if size + (-size % tarfile.RECORDSIZE) > MAX_ARCHIVE + MAX_FRAMING:
+            raise RuntimeError('Backup transfer exceeds size limit')
+        for name, data in members:
             member = tarfile.TarInfo(name)
             member.mode = 0o600
             member.size = len(data)
             archive.addfile(member, io.BytesIO(data))
 
 
+def publish_private_file(target, data):
+    pending = tempfile.NamedTemporaryFile(dir=target.parent, delete=False)
+    try:
+        with pending:
+            pending.write(data)
+            pending.flush()
+            os.fsync(pending.fileno())
+        os.replace(pending.name, target)
+    except BaseException:
+        Path(pending.name).unlink(missing_ok=True)
+        raise
+
+
 def import_backups(data, root):
-    if len(data) > MAX_ARCHIVE:
+    if len(data) > MAX_ARCHIVE + MAX_FRAMING:
         raise RuntimeError('Backup transfer exceeds size limit')
+    if len(data) % tarfile.RECORDSIZE:
+        raise RuntimeError('Incomplete backup transfer')
+    total = 0
     entries = {}
     with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as archive:
         for member in archive:
-            if (not member.isfile() or member.name in entries or member.size > MAX_ARCHIVE
+            if (not member.isfile() or member.name in entries or member.size < 0
                     or (member.name != 'manifest.json' and not NAMES.fullmatch(member.name))):
                 raise RuntimeError('Unexpected backup archive member')
+            if member.name == 'manifest.json':
+                if member.size > MAX_FRAMING:
+                    raise RuntimeError('Backup manifest exceeds size limit')
+            else:
+                total += member.size
+                if total > MAX_ARCHIVE:
+                    raise RuntimeError('Backup payload exceeds size limit')
             entries[member.name] = archive.extractfile(member).read()
+        if len(data) - archive.offset < 2 * tarfile.BLOCKSIZE or any(memoryview(data)[archive.offset:]):
+            raise RuntimeError('Invalid backup trailer')
     if 'manifest.json' not in entries:
         raise RuntimeError('Backup manifest is missing')
     manifest = json.loads(entries.pop('manifest.json'))
@@ -117,6 +153,9 @@ def import_backups(data, root):
                 or path.stat().st_size > MAX_ARCHIVE
                 or hashlib.sha256(path.read_bytes()).hexdigest() != manifest[name]):
             raise RuntimeError('Local backup checksum mismatch')
+        total += path.stat().st_size
+        if total > MAX_ARCHIVE:
+            raise RuntimeError('Backup payload exceeds size limit')
         verify_database(path, mail=name.startswith('minisago-mail/'))
     # Validate every file before publishing any of them. Never extract tar paths.
     with tempfile.TemporaryDirectory(prefix='sago-private-') as temporary:
@@ -135,11 +174,7 @@ def import_backups(data, root):
             raise RuntimeError('Unexpected local backup symlink')
         target.parent.mkdir(mode=0o700, exist_ok=True)
         target.parent.chmod(0o700)
-        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as pending:
-            pending.write(value)
-            pending.flush()
-            os.fsync(pending.fileno())
-        os.replace(pending.name, target)
+        publish_private_file(target, value)
     # Expire by snapshot date, rather than by the date a file was downloaded.
     for directory in ('sago-media', 'minisago-mail'):
         for path in (root / directory).glob('*.sqlite'):
@@ -220,10 +255,8 @@ def pull_backups(root=LOCAL_ROOT, force=False):
                     raise RuntimeError('Oracle backup export failed (SSH exit %s)' % result.returncode)
                 time.sleep(3)
             count = import_backups(result.stdout, root)
-        temporary = root / 'last-success.pending'
-        temporary.write_text(json.dumps({'completedAt': dt.datetime.now(UTC).isoformat(), 'files': count}) + '\n')
-        temporary.chmod(0o600)
-        os.replace(temporary, success)
+        record = json.dumps({'completedAt': dt.datetime.now(UTC).isoformat(), 'files': count}) + '\n'
+        publish_private_file(success, record.encode())
         print('Verified %s private database snapshots off Oracle.' % count)
 
 
