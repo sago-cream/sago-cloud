@@ -124,6 +124,30 @@ class PrivateBackupTests(unittest.TestCase):
                 self.assertEqual(list(self.target.glob('*/*')), [])
         self.assertEqual(backup.import_backups(data, self.target), 2)
 
+    def test_second_file_and_marker_failures_leave_no_staging_files(self):
+        self.target.mkdir()
+        marker = self.target / 'last-success.json'
+        marker.write_text('previous')
+        result = subprocess.CompletedProcess([], 0, self.exported())
+        replace = os.replace
+
+        def fail_publication(source, target):
+            if target == blocked:
+                raise OSError('publication failed')
+            replace(source, target)
+
+        mail = self.target / 'minisago-mail' / ('mail-' + self.stamp + '.sqlite')
+        with patch.object(backup, 'oracle_connection', return_value=contextlib.nullcontext()), \
+                patch.object(backup, 'run', return_value=result):
+            for blocked in (mail, marker):
+                with self.subTest(blocked=blocked), patch.object(os, 'replace', side_effect=fail_publication):
+                    with self.assertRaisesRegex(OSError, 'publication failed'):
+                        backup.pull_backups(self.target, force=True)
+                    self.assertEqual(marker.read_text(), 'previous')
+                    self.assertEqual(mail.exists(), blocked == marker)
+                    extras = {p.name for p in self.target.rglob('*') if p.is_file() and p.suffix != '.sqlite'}
+                    self.assertEqual(extras, {'.pull.lock', marker.name})
+
     def test_expiry_uses_snapshot_date_and_leaves_current_files(self):
         old = self.target / 'sago-media/media-20200101T000000Z.sqlite'
         old.parent.mkdir(parents=True)
