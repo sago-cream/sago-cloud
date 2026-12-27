@@ -83,16 +83,16 @@ def export_backups(root, output, known=None):
     manifest = {name: hashlib.sha256(data).hexdigest() for name, data in entries.items()}
     if known:
         entries = {name: data for name, data in entries.items() if known.get(name) != manifest[name]}
-    inventory = json.dumps(manifest).encode()
-    if len(inventory) > MAX_FRAMING:
-        raise RuntimeError('Backup manifest exceeds size limit')
-    members = [('manifest.json', inventory), *entries.items()]
-    # All names fit a single tar header. Include both end blocks before rounding.
-    block = tarfile.BLOCKSIZE
-    size = 2 * block + sum(block + len(data) + (-len(data) % block) for _, data in members)
-    if size + (-size % tarfile.RECORDSIZE) > MAX_ARCHIVE + MAX_FRAMING:
-        raise RuntimeError('Backup transfer exceeds size limit')
     with tarfile.open(fileobj=output, mode='w|') as archive:
+        inventory = json.dumps(manifest).encode()
+        if len(inventory) > MAX_FRAMING:
+            raise RuntimeError('Backup manifest exceeds size limit')
+        members = [('manifest.json', inventory), *entries.items()]
+        # All names fit a single tar header. Include both end blocks before rounding.
+        block = tarfile.BLOCKSIZE
+        size = 2 * block + sum(block + len(data) + (-len(data) % block) for _, data in members)
+        if size + (-size % tarfile.RECORDSIZE) > MAX_ARCHIVE + MAX_FRAMING:
+            raise RuntimeError('Backup transfer exceeds size limit')
         for name, data in members:
             member = tarfile.TarInfo(name)
             member.mode = 0o600
