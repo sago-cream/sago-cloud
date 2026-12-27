@@ -37,6 +37,9 @@ def timestamp(name):
 
 
 def verify_database(path, mail=False):
+    # SQLite treats a zero-byte file as a new database and reports integrity OK.
+    if path.stat().st_size == 0:
+        raise RuntimeError("Empty database snapshot")
     with contextlib.closing(sqlite3.connect(path.as_uri() + '?mode=ro&immutable=1', uri=True)) as db:
         if db.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
             raise RuntimeError('SQLite backup failed integrity check')

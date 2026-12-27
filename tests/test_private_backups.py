@@ -181,6 +181,18 @@ class PrivateBackupTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'only encrypted credentials'):
             self.exported()
 
+    def test_empty_media_snapshot_cannot_be_exported_or_restored(self):
+        media = next(self.source.glob('sago-media/*.sqlite'))
+        media.write_bytes(b'')
+        # Simulate an archive produced by an older exporter with a matching digest.
+        with patch.object(backup, 'verify_database'):
+            data = self.exported()
+        with self.assertRaisesRegex(RuntimeError, 'Empty database'):
+            backup.import_backups(data, self.target)
+        self.assertFalse(self.target.exists())
+        with self.assertRaisesRegex(RuntimeError, 'Empty database'):
+            self.exported()
+
     def test_missing_or_stale_backups_fail(self):
         path = next((self.source / 'minisago-mail').glob('*.sqlite'))
         path.rename(path.with_name('mail-20200101T000000Z.sqlite'))
