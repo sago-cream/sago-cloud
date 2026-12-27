@@ -89,3 +89,33 @@ if output="$(MEDIA_ROOT="$temporary" INACTIVE_TIMER=sago-cloud-media-prune.timer
   exit 1
 fi
 [[ "$output" == *'prune timer: FAILED'*'public ingress timer: active'* ]]
+
+# Embedded LF must not split records. Trailing LFs still count, as do file links.
+stem="$(printf '%064d' 1)"
+touch "$temporary/00/$stem.jpg"$'\n\n' "$temporary/00/$stem.png"$'\nextra' \
+  "$temporary/00/$stem.gif"$'\xff'
+ln -s "$stem.jpg"$'\n\n' "$temporary/00/$stem.webp"
+ln -s missing "$temporary/00/$stem.mp4"
+output="$(LC_ALL=C MEDIA_ROOT="$temporary" "$status")"
+[[ "$output" == *'objects: 9,'* ]]
+
+# A traversal error after a valid record must discard the partial count.
+(
+  find() { printf '%064d.jpg\0' 1; echo 'read error' >&2; return 1; }
+  export -f find
+  retry="$(LC_ALL=C MEDIA_ROOT="$temporary" "$status" 2>&1)"
+  [[ "$retry" == "$output" ]]
+)
+(
+  grep() { echo 'unsupported option' >&2; return 2; }
+  export -f grep
+  retry="$(LC_ALL=C MEDIA_ROOT="$temporary" "$status" 2>&1)"
+  [[ "$retry" == "$output" ]]
+)
+
+touch "$temporary/00/$stem.PNG"
+output="$(env BASHOPTS=nocasematch LC_ALL=C MEDIA_ROOT="$temporary" "$status")"
+[[ "$output" == *'objects: 10,'* ]]
+echo 'GLOBIGNORE="$MEDIA_ROOT/00/*.jpg"' > "$temporary/filter"
+output="$(BASH_ENV="$temporary/filter" LC_ALL=C MEDIA_ROOT="$temporary" "$status")"
+[[ "$output" == *'objects: 8,'* ]]
