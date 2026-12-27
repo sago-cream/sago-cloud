@@ -73,6 +73,13 @@ def local_manifest(root):
     return known
 
 
+def snapshot_version(path):
+    # SQLite and the digest reader open the path separately. Detect replacement
+    # and in-place writes across the two reads without counting access time.
+    info = path.lstat()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 def export_backups(root, output, known=None):
     now = dt.datetime.now(UTC)
     entries = {}
@@ -87,10 +94,13 @@ def export_backups(root, output, known=None):
             name = path.relative_to(root).as_posix()
             if timestamp(name) < now - RETENTION:
                 continue
+            version = snapshot_version(path)
             if path.is_symlink():
                 raise RuntimeError('Unexpected backup symlink')
             verify_database(path, mail=directory == 'minisago-mail')
             data = path.read_bytes()
+            if snapshot_version(path) != version:
+                raise RuntimeError('Backup snapshot changed during export')
             total += len(data)
             manifest[name] = hashlib.sha256(data).hexdigest()
             if not known or known.get(name) != manifest[name]:
@@ -163,9 +173,13 @@ def import_backups(data, root):
         if not dates or max(dates) < now - dt.timedelta(hours=48) or max(dates) > now + dt.timedelta(minutes=5):
             raise RuntimeError('Missing or stale ' + directory + ' backup')
     # Omitted members must still match the complete remote manifest.
+    reused = {}
     for name in manifest.keys() - entries.keys():
         path = root / name
-        if (path.is_symlink() or path.parent.is_symlink() or not path.is_file()
+        if path.parent.is_symlink() or not path.is_file():
+            raise RuntimeError('Local backup checksum mismatch')
+        reused[path] = snapshot_version(path)
+        if (path.is_symlink()
                 or path.stat().st_size > MAX_ARCHIVE
                 or snapshot_digest(path) != manifest[name]):
             raise RuntimeError('Local backup checksum mismatch')
@@ -182,6 +196,9 @@ def import_backups(data, root):
             check.write_bytes(value)
             check.chmod(0o600)
             verify_database(check, mail=name.startswith('minisago-mail/'))
+    for path, version in reused.items():
+        if path.parent.is_symlink() or snapshot_version(path) != version:
+            raise RuntimeError('Local backup snapshot changed during verification')
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     root.chmod(0o700)
     for name, value in entries.items():

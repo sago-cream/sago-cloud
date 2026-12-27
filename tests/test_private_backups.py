@@ -115,6 +115,43 @@ class PrivateBackupTests(unittest.TestCase):
             backup.import_backups(data, self.target)
         self.assertFalse(self.target.exists())
 
+    def test_export_rejects_change_after_database_check(self):
+        path = next((self.source / 'minisago-mail').glob('*.sqlite'))
+        verify = backup.verify_database
+
+        def truncate_after_check(candidate, mail=False):
+            verify(candidate, mail)
+            if candidate == path:
+                os.truncate(path, 4096)
+
+        output = io.BytesIO()
+        with patch.object(backup, 'verify_database', side_effect=truncate_after_check):
+            with self.assertRaisesRegex(RuntimeError, 'changed'):
+                backup.export_backups(self.source, output)
+        self.assertEqual(output.getvalue(), b'')
+
+    def test_reused_snapshot_replaced_between_digest_and_database_check(self):
+        backup.import_backups(self.exported(), self.target)
+        stream = io.BytesIO()
+        backup.export_backups(self.source, stream, backup.local_manifest(self.target))
+        path = next((self.target / 'minisago-mail').glob('*.sqlite'))
+        replacement = self.root / 'replacement'
+        replacement.write_bytes(path.read_bytes())
+        with contextlib.closing(sqlite3.connect(replacement)) as db:
+            db.execute("UPDATE credentials SET ciphertext = 'different'")
+            db.commit()
+        self.assertEqual(path.stat().st_size, replacement.stat().st_size)
+        verify = backup.verify_database
+
+        def replace_before_check(candidate, mail=False):
+            if candidate == path:
+                os.replace(replacement, path)
+            verify(candidate, mail)
+
+        with patch.object(backup, 'verify_database', side_effect=replace_before_check):
+            with self.assertRaisesRegex(RuntimeError, 'changed'):
+                backup.import_backups(stream.getvalue(), self.target)
+
     def test_truncated_last_database_does_not_publish_the_first(self):
         data = self.exported()
         with tarfile.open(fileobj=io.BytesIO(data)) as archive:
