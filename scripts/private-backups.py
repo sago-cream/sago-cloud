@@ -49,6 +49,14 @@ def verify_database(path, mail=False):
                 raise RuntimeError('Unexpected mail credential schema')
 
 
+def snapshot_digest(path):
+    digest = hashlib.sha256()
+    with path.open('rb') as source:
+        for chunk in iter(lambda: source.read(128 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def local_manifest(root):
     known = {}
     for directory in ('sago-media', 'minisago-mail'):
@@ -58,7 +66,7 @@ def local_manifest(root):
         for path in folder.glob('*.sqlite'):
             name = path.relative_to(root).as_posix()
             if NAMES.fullmatch(name) and not path.is_symlink() and path.is_file() and path.stat().st_size <= MAX_ARCHIVE:
-                known[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+                known[name] = snapshot_digest(path)
     return known
 
 
@@ -156,7 +164,7 @@ def import_backups(data, root):
         path = root / name
         if (path.is_symlink() or path.parent.is_symlink() or not path.is_file()
                 or path.stat().st_size > MAX_ARCHIVE
-                or hashlib.sha256(path.read_bytes()).hexdigest() != manifest[name]):
+                or snapshot_digest(path) != manifest[name]):
             raise RuntimeError('Local backup checksum mismatch')
         total += path.stat().st_size
         if total > MAX_ARCHIVE:
