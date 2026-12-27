@@ -1,6 +1,7 @@
 import contextlib
 import datetime as dt
 import errno
+import hashlib
 import importlib.util
 import io
 import json
@@ -47,6 +48,13 @@ class PrivateBackupTests(unittest.TestCase):
             copied = self.target / path.relative_to(self.source)
             self.assertEqual(copied.read_bytes(), path.read_bytes())
             self.assertEqual(copied.stat().st_mode & 0o777, 0o600)
+
+    def test_inventory_hashes_large_snapshots_through_the_last_byte(self):
+        path = next(self.source.glob('sago-media/*.sqlite'))
+        data = bytes(range(256)) * 2048 + b'tail'
+        path.write_bytes(data)
+        name = path.relative_to(self.source).as_posix()
+        self.assertEqual(backup.local_manifest(self.source)[name], hashlib.sha256(data).hexdigest())
 
     def test_incremental_copy_reuses_only_verified_snapshots(self):
         backup.import_backups(self.exported(), self.target)
