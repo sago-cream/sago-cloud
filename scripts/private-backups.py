@@ -79,13 +79,13 @@ def export_backups(root, output, known=None):
             verify_database(path, mail=directory == 'minisago-mail')
             data = path.read_bytes()
             total += len(data)
-            if total > MAX_ARCHIVE:
-                raise RuntimeError('Backup export exceeds size limit')
             manifest[name] = hashlib.sha256(data).hexdigest()
             if not known or known.get(name) != manifest[name]:
                 entries[name] = data
             # Release unchanged bytes before reading the next snapshot.
             del data
+    if total > MAX_ARCHIVE:
+        raise RuntimeError('Backup export exceeds size limit')
     with tarfile.open(fileobj=output, mode='w|') as archive:
         for name, data in [('manifest.json', json.dumps(manifest).encode()), *entries.items()]:
             member = tarfile.TarInfo(name)

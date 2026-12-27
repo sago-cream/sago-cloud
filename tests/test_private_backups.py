@@ -77,6 +77,14 @@ class PrivateBackupTests(unittest.TestCase):
                 backup.export_backups(self.source, stream, known)
         self.assertEqual(stream.getvalue(), b'')
 
+    def test_missing_mail_precedes_oversized_media(self):
+        (self.source / 'minisago-mail').rename(self.source / 'missing')
+        stream = io.BytesIO()
+        with patch.object(backup, 'MAX_ARCHIVE', 1):
+            with self.assertRaisesRegex(RuntimeError, 'Missing or stale minisago-mail'):
+                backup.export_backups(self.source, stream)
+        self.assertEqual(stream.getvalue(), b'')
+
     def test_dropped_incremental_transfer_can_be_retried(self):
         class DroppedConnection(io.BytesIO):
             def write(self, data):
