@@ -88,6 +88,42 @@ class PrivateBackupTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'stale minisago-mail'):
             self.exported()
 
+    def test_payload_limit_excludes_tar_framing(self):
+        size = sum(p.stat().st_size for p in self.source.glob('*/*.sqlite'))
+        with patch.object(backup, 'MAX_ARCHIVE', size):
+            data = self.exported()
+            self.assertGreater(len(data), size)
+            self.assertEqual(backup.import_backups(data, self.target), 2)
+        delta = io.BytesIO()
+        backup.export_backups(self.source, delta, backup.local_manifest(self.target))
+        with patch.object(backup, 'MAX_ARCHIVE', size - 1):
+            with self.assertRaisesRegex(RuntimeError, 'payload exceeds'):
+                backup.import_backups(delta.getvalue(), self.target)
+            with self.assertRaisesRegex(RuntimeError, 'size limit'):
+                backup.import_backups(data, self.root / 'oversize')
+            self.assertFalse((self.root / 'oversize').exists())
+
+    def test_incomplete_tar_and_excess_wire_bytes_are_rejected(self):
+        data = self.exported()
+        with self.assertRaises((tarfile.ReadError, RuntimeError)):
+            backup.import_backups(data[:-1], self.target)
+        with self.assertRaisesRegex(RuntimeError, 'trailer'):
+            backup.import_backups(data[:-1] + b'x', self.target)
+        with patch.object(backup, 'MAX_ARCHIVE', len(data)):
+            with self.assertRaisesRegex(RuntimeError, 'transfer exceeds'):
+                backup.import_backups(data + bytes(1024 * 1024 + 1), self.target)
+        self.assertFalse(self.target.exists())
+
+    def test_failed_publication_removes_staging_files(self):
+        data = self.exported()
+        for operation in ('fsync', 'replace'):
+            with self.subTest(operation=operation):
+                with patch.object(os, operation, side_effect=OSError('disk full')):
+                    with self.assertRaisesRegex(OSError, 'disk full'):
+                        backup.import_backups(data, self.target)
+                self.assertEqual(list(self.target.glob('*/*')), [])
+        self.assertEqual(backup.import_backups(data, self.target), 2)
+
     def test_expiry_uses_snapshot_date_and_leaves_current_files(self):
         old = self.target / 'sago-media/media-20200101T000000Z.sqlite'
         old.parent.mkdir(parents=True)
