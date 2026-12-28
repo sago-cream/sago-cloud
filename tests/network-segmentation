@@ -23,6 +23,21 @@ assert_absent() {
   fi
 }
 
+assert_absent services/minisago-worker/compose.yaml "minisago-tools"
+bun -e '
+  const read = async name => Bun.YAML.parse(await Bun.file(process.argv[1] + "/services/" + name + "/compose.yaml").text()).services[name];
+  for (const name of ["bot-core", "t3"]) {
+    const service = await read(name);
+    const mounts = service.volumes.filter(v => v.source === "/srv/sago-cloud/state/minisago-tools");
+    const [mount] = mounts;
+    if (mounts.length !== 1 || mount.bind.create_host_path !== false ||
+        Boolean(mount.read_only) !== (name === "t3") ||
+        (name === "t3" ? mount.target !== "/run/minisago-tools" :
+          mount.target + "/chatbot.sock" !== service.environment.MINISAGO_CHATBOT_TOOL_SOCKET))
+      throw Error("Invalid socket mount for " + name);
+  }
+' "$repo_root"
+
 frontend_files=(
   edge/compose.yaml
   services/bot-core/compose.yaml

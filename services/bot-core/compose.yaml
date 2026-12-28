@@ -19,6 +19,7 @@ services:
       - /srv/sago-cloud/secrets/bot-core.env
     environment:
       GAMER_FORUM_STATE_FILE: /app/state/gamer-forum-state.json
+      MINISAGO_CHATBOT_TOOL_SOCKET: /app/tool-socket/chatbot.sock
       MINISAGO_REMINDER_STATE_FILE: /app/state/reminders.json
       HOLODORI_CHAPTER_FILE: /chapters/chapters.json
       X_POST_STATE_FILE: /app/state/x-post-state.json
@@ -33,6 +34,11 @@ services:
     volumes:
       - bot-core-state:/app/state
       - /var/lib/minisago-chapters:/chapters:ro
+      - type: bind
+        source: /srv/sago-cloud/state/minisago-tools
+        target: /app/tool-socket
+        bind:
+          create_host_path: false
     networks:
       frontend:
         aliases:
