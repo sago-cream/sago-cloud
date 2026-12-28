@@ -327,6 +327,9 @@ def pull_backups(root=LOCAL_ROOT, force=False):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            if force:
+                print('Forced backup skipped: another pull holds the lock. Retry after it finishes.',
+                      file=sys.stderr)
             return
         success = root / 'last-success.json'
         if not force and success.exists():

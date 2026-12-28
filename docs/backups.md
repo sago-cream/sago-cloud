@@ -49,7 +49,18 @@ Mac is awake and logged in, copying once per 24 hours after a successful transfe
 If the last success is in the future, the agent logs a clock warning and still
 waits until 24 hours after the recorded time. Verify the Mac clock before using
 `pull --force` to request an earlier transfer. Snapshot age checks still apply.
-Failures retry on the next check. Network access uses the existing verified SSH
+Scheduled failures retry on the next eligible check. A failed forced pull
+leaves the previous success time in effect. If another pull holds the lock,
+`pull --force` logs a skip and exits successfully. Wait for the active pull
+and check its result before retrying.
+
+Publication is atomic per file. An interruption can leave a mix of versions
+when the producer reuses names. The success marker describes the last completed
+pull and cannot certify that these files still match it. Retry with `pull --force`
+to reconcile the set against the current producer manifest. Abrupt termination
+can leave private staging files. Never sweep them by name, age or owner alone.
+
+Network access uses the existing verified SSH
 host key and requires noninteractive sudo for the export on Oracle. It briefly
 selects the saved `sago-cream.github` Tailscale profile, clears that profile's exit
 node, then restores the original profile and connected/disconnected state after
