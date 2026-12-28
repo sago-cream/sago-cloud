@@ -3,6 +3,8 @@ set -euo pipefail
 shopt -s nullglob
 
 media_root="${MEDIA_ROOT:-/srv/sago-media}"
+scan_root="$media_root"
+[[ "$scan_root" != /* ]] && scan_root="./$scan_root"
 failed=0
 
 batch_count() {
@@ -14,9 +16,7 @@ batch_count() {
     C|POSIX|C.UTF-8|C.utf8) ;;
     *) return 1 ;;
   esac
-  local root="$media_root"
-  [[ "$root" == /* ]] || root="./$root"
-  local shards=("$root"/[0-9a-f][0-9a-f])
+  local shards=("$scan_root"/[0-9a-f][0-9a-f])
   if (( ${#shards[@]} == 0 )); then
     echo 0
     return
@@ -42,7 +42,7 @@ else
 fi
 
 if [ -d "$media_root" ]; then
-  usage="$(df -P "$media_root" | awk 'NR == 2 { print $5 }')"
+  usage="$(df -P "$scan_root" | awk 'NR == 2 { print $5 }')"
   printf 'capacity: %s\n' "$usage"
 
   if ! media_count="$(batch_count 2>/dev/null)" || [[ ! "$media_count" =~ ^[0-9]+$ ]]; then
@@ -59,10 +59,10 @@ if [ -d "$media_root" ]; then
   reference_count=0
   pin_count=0
   if [ -d "$media_root/.refs" ]; then
-    reference_count="$(find "$media_root/.refs" -type f | wc -l | tr -d ' ')"
+    reference_count="$(find "$scan_root/.refs" -type f | wc -l | tr -d ' ')"
   fi
   if [ -d "$media_root/.pins" ]; then
-    pin_count="$(find "$media_root/.pins" -type f | wc -l | tr -d ' ')"
+    pin_count="$(find "$scan_root/.pins" -type f | wc -l | tr -d ' ')"
   fi
   printf 'objects: %s, retention references: %s, pins: %s\n' \
     "$media_count" "$reference_count" "$pin_count"

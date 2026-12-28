@@ -119,3 +119,13 @@ output="$(env BASHOPTS=nocasematch LC_ALL=C MEDIA_ROOT="$temporary" "$status")"
 echo 'GLOBIGNORE="$MEDIA_ROOT/00/*.jpg"' > "$temporary/filter"
 output="$(BASH_ENV="$temporary/filter" LC_ALL=C MEDIA_ROOT="$temporary" "$status")"
 [[ "$output" == *'objects: 8,'* ]]
+
+(
+  cd "$temporary"
+  mkdir -p -- -media/{00,.refs,.pins}
+  touch -- "-media/00/$stem.jpg" -media/.refs/r -media/.pins/p
+  for root in -media ./-media "$temporary/-media"; do
+    output="$(LC_ALL=C MEDIA_ROOT="$root" "$status")"
+    [[ "$output" == *'objects: 1, retention references: 1, pins: 1'* ]]
+  done
+)
