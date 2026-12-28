@@ -215,6 +215,24 @@ class PrivateBackupTests(unittest.TestCase):
             with self.assertRaises(BrokenPipeError):
                 backup.export_backups(self.source, stream)
 
+    def test_clock_rollback_warns_without_retrying_or_advancing_success(self):
+        self.target.mkdir()
+        marker = self.target / 'last-success.json'
+        now = dt.datetime.now(backup.UTC)
+        for offset in (dt.timedelta(minutes=4), dt.timedelta(days=3), -dt.timedelta(hours=1)):
+            record = json.dumps({'completedAt': (now + offset).isoformat(), 'files': 2})
+            marker.write_text(record)
+            with patch.object(backup, 'oracle_connection') as connection, \
+                    patch.object(backup, 'run', side_effect=AssertionError('unexpected command')), \
+                    contextlib.redirect_stderr(io.StringIO()) as errors:
+                backup.pull_backups(self.target)
+            connection.assert_not_called()
+            self.assertEqual(marker.read_text(), record)
+            if offset > dt.timedelta():
+                self.assertIn('last success is in the future', errors.getvalue())
+            else:
+                self.assertEqual(errors.getvalue(), '')
+
     def test_disk_full_during_pull_preserves_success_record_and_allows_retry(self):
         self.target.mkdir()
         marker = self.target / 'last-success.json'

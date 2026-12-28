@@ -331,7 +331,11 @@ def pull_backups(root=LOCAL_ROOT, force=False):
         success = root / 'last-success.json'
         if not force and success.exists():
             completed = dt.datetime.fromisoformat(json.loads(success.read_text())['completedAt'])
-            if dt.datetime.now(UTC) - completed < dt.timedelta(hours=24):
+            age = dt.datetime.now(UTC) - completed
+            if age < dt.timedelta():
+                print('Backup skipped: last success is in the future. Check the recovery Mac clock.',
+                      file=sys.stderr)
+            if age < dt.timedelta(hours=24):
                 return
         inventory = json.dumps(local_manifest(root)).encode()
         binary = shutil.which('tailscale') or '/usr/local/bin/tailscale'

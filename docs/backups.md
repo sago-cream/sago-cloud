@@ -46,6 +46,9 @@ python3 scripts/private-backups.py install-mac
 
 The LaunchAgent `dev.hsichen.sago-cloud-private-backups` checks hourly while the
 Mac is awake and logged in, copying once per 24 hours after a successful transfer.
+If the last success is in the future, the agent logs a clock warning and still
+waits until 24 hours after the recorded time. Verify the Mac clock before using
+`pull --force` to request an earlier transfer. Snapshot age checks still apply.
 Failures retry on the next check. Network access uses the existing verified SSH
 host key and requires noninteractive sudo for the export on Oracle. It briefly
 selects the saved `sago-cream.github` Tailscale profile, clears that profile's exit
