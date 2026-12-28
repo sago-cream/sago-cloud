@@ -3,12 +3,6 @@ set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
-if [ "$(id -u)" -eq 0 ]; then
-  SUDO=()
-else
-  SUDO=(sudo -n)
-fi
-
 target=/etc/ssh/sshd_config.d/90-sago-cloud-hardening.conf
 temporary="$(mktemp)"
 previous="$(mktemp)"

@@ -15,7 +15,7 @@ without changing the host, edge network, deployment tooling, or backup layout.
   secrets/              # production env files, never committed
   backups/
   state/
-/srv/pr-media/          # dedicated, bounded PR-media filesystem
+/srv/sago-media/          # dedicated, bounded media filesystem
 ```
 
 Run `scripts/install-layout` after cloning this repository to
@@ -31,11 +31,12 @@ Each workload is an independent Docker Compose project:
 - `cloudflared` provides outbound-only Cloudflare Tunnel ingress. It deploys
   separately so a configuration merge cannot cut over live traffic.
 - `bot-core` runs the MiniSago Discord bot.
-- `minisago-worker` runs one always-on `chat,dev` Codex worker.
-- `pr-media-api` deploys the versioned `ghcr.io/sago-cream/sago-media` product image. It
-  has no published host port and no application source in this repository.
-- `homepage` runs the ARM64 Homepage image. Authentication, bookmarks, and
-  private wallpaper storage live in Supabase.
+- `minisago-worker` runs one always-on `chat` Codex worker.
+- `sago-media-api` deploys the versioned `ghcr.io/sago-cream/sago-media` product image. It
+  handles Sago Drop authorization and uploads, runs native media tools, and persists
+  media and SQLite state on disk. Caddy serves the resulting public files. It has
+  no published host port and no application source in this repository. See
+  [Sago Media deployment](media.md) for the request flow and hosting rationale.
 - `obi` runs CouchDB for Obsidian LiveSync. Its host port is loopback-only and
   Tailscale Serve provides HTTPS access inside the tailnet.
 
@@ -51,10 +52,10 @@ The worker mounts one repo-scoped GitHub login, a broker secret, persistent
 Codex and worker state, and a disposable workspace. Media uploads go through
 the authenticated public API; the worker does not mount media storage.
 
-The broker binds the worker secret to `oracle`/`chat,dev`, while Codex restricts
-each job to its selected checkout. Only owner requests can route to Sol. Remote
-mutation requires an explicit owner request, protected branches reject direct
-and force pushes, and provider credentials are not mounted.
+The broker binds the worker secret to Oracle chat execution. Owner coding
+sessions run in T3 with normal project permissions and the shared GitHub login.
+Protected branches remain enforced by GitHub. The coding environment receives
+no Discord bot token or unrelated production credentials.
 
 Codex runs job commands through Bubblewrap. The worker keeps Docker's default
 seccomp allowlist, with only Bubblewrap's namespace and mount setup syscalls
@@ -71,10 +72,12 @@ Actions runners and publish `main` and immutable `sha-<commit>` tags:
 ```text
 ghcr.io/sago-cream/minisago
 ghcr.io/sago-cream/minisago-worker
-ghcr.io/sago-cream/homepage
 ghcr.io/sago-cream/sago-media
 ```
 
 The VM only pulls images and starts containers; it does not clone or build
 application source. Before the first private image pull, authenticate Docker on
 the VM with a GitHub token limited to `read:packages`.
+
+Owner coding runs in an independent T3 stack. Its volumes and service lifecycle
+are separate from bot releases; see [T3 operations](t3.md).

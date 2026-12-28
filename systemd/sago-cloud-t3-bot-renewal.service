@@ -1,0 +1,12 @@
+[Unit]
+Description=Renew MiniSago's dedicated T3 OAuth grant before expiry
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/srv/sago-cloud/operations
+ExecStart=/srv/sago-cloud/operations/scripts/authorize-t3-bot --if-expiring
+TimeoutStartSec=3min
+UMask=0077

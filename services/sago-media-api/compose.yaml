@@ -1,0 +1,48 @@
+name: sago-cloud-media-api
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  api:
+    image: ${MEDIA_IMAGE:-ghcr.io/sago-cream/sago-media:v2.1.2@sha256:cc4470bcd34b6517f434a49bfb336ef487201ab74addadb474ee74122356ce85}
+    user: "10001:10001"
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: 0.5
+    mem_limit: 512m
+    logging: *default-logging
+    labels:
+      dev.hsichen.sago-cloud.managed: "true"
+    env_file:
+      - /srv/sago-cloud/secrets/sago-media-api.env
+    volumes:
+      - /srv/sago-media:/srv/sago-media
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    networks:
+      frontend:
+        aliases:
+          - sago-media-api
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - process.exit((await fetch("http://127.0.0.1:3000/health")).ok?0:1)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  frontend:
+    external: true
+    name: ${EDGE_NETWORK_NAME:-sago_cloud_edge}

@@ -8,10 +8,10 @@ const allowedServices = new Set([
   "bot-core",
   "minisago",
   "minisago-worker",
-  "pr-media-api",
+  "t3",
+  "sago-media-api",
   "obi",
   "proxy",
-  "homepage",
 ]);
 const remoteHost = process.env.SAGO_CLOUD_HOST ?? "sago-cloud";
 const remoteDeployRoot =

@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+temporary="$(mktemp -d)"
+trap 'rm -rf "$temporary"' EXIT
+mkdir -p "$temporary/bin" "$temporary/state"
+export TEST_STATE="$temporary/state" TEST_CALLS="$temporary/calls"
+export TEST_BUN="$(command -v bun)"
+cat > "$temporary/bin/docker" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1" == info ]] && exit 0
+if [[ "$*" == *'t3 python3 -'* ]]; then
+  cat > /dev/null
+  echo issue >> "$TEST_CALLS"
+  [[ "${TEST_FAIL:-0}" == 0 ]] || exit 1
+  printf '{"serverUrl":"http://t3:3773/mcp","tokens":{"access_token":"fixture-private-token"},"tokensExpiresAt":"2099-01-01T00:00:00Z"}'
+else
+  while [[ "$1" != -e ]]; do shift; done
+  code="${2//\/app\/state\/t3/$TEST_STATE}"
+  "$TEST_BUN" -e "$code"
+fi
+SH
+chmod +x "$temporary/bin/docker"
+export PATH="$temporary/bin:$PATH"
+grant="$TEST_STATE/oauth.json"
+write_grant() {
+  printf '{"tokens":{"access_token":"existing-token"},"tokensExpiresAt":"%s"}' "$1" > "$grant"
+}
+run() { bash "$root/scripts/authorize-t3-bot" --if-expiring > "$temporary/output"; }
+
+write_grant '2099-01-01T00:00:00Z'
+run
+[[ ! -e "$TEST_CALLS" ]]
+grep -q existing-token "$grant"
+
+write_grant '2020-01-01T00:00:00Z'
+run
+[[ "$(wc -l < "$TEST_CALLS" | tr -d ' ')" == 1 ]]
+grep -q fixture-private-token "$grant"
+if grep -q fixture-private-token "$temporary/output"; then exit 1; fi
+
+printf '{"tokens":{"access_token":"legacy"}}' > "$grant"
+run
+[[ "$(wc -l < "$TEST_CALLS" | tr -d ' ')" == 2 ]]
+
+write_grant '2020-01-01T00:00:00Z'
+cp "$grant" "$temporary/before"
+export TEST_FAIL=1
+if run 2> "$temporary/error"; then echo 'Failed issuance must fail renewal' >&2; exit 1; fi
+cmp "$grant" "$temporary/before"
+unset TEST_FAIL
+
+rm "$grant"
+run
+grep -q fixture-private-token "$grant"
+if bash "$root/scripts/authorize-t3-bot" --invalid > /dev/null 2>&1; then exit 1; fi
+grep -Fq 'User=ubuntu' "$root/systemd/sago-cloud-t3-bot-renewal.service"
+grep -Fq 'Persistent=true' "$root/systemd/sago-cloud-t3-bot-renewal.timer"
+printf 'T3 renewal skips healthy grants, renews missing/expiring grants, and preserves credentials on failure\n'

@@ -3,8 +3,8 @@ set -euo pipefail
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
-require_pr_media_mount
-compose_pull edge
+require_media_mount
+compose edge build --pull edge
 compose_up edge
 compose edge exec -T edge caddy validate --config /etc/caddy/Caddyfile
 compose edge exec -T edge caddy reload --config /etc/caddy/Caddyfile

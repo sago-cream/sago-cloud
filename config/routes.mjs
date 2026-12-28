@@ -1,26 +1,16 @@
 export const routes = [
   {
-    hostname: "<homepage-hostname>",
-    tunnelProtocol: "https",
-    caddy: `{$HOMEPAGE_DOMAIN} {
-\tencode zstd gzip
-\tlog
-
-\theader {
-\t\tReferrer-Policy no-referrer
-\t\tX-Content-Type-Options nosniff
-\t}
-
-\treverse_proxy homepage:3102
-}`,
-  },
-  {
     hostname: "<bot-hostname>",
     tunnelProtocol: "https",
     caddy: `{$DOMAIN} {
 \tencode zstd gzip
 \tlog
 
+\t@mail path /mail /mail/* /bot/mail /bot/mail/*
+\tlog_skip @mail
+
+\theader @mail >Referrer-Policy strict-origin
+\theader @mail >Cache-Control "no-store, no-transform"
 \theader {
 \t\tReferrer-Policy no-referrer
 \t\tX-Content-Type-Options nosniff
@@ -30,6 +20,13 @@ export const routes = [
 \trespond @internal 404
 
 \tredir /bot /bot/ 308
+
+\thandle /api/holodori/chapters {
+\t\trequest_body {
+\t\t\tmax_size 16KB
+\t\t}
+\t\treverse_proxy unix//etc/caddy/minisago-chapters.sock
+\t}
 
 \thandle_path /bot/* {
 \t\treverse_proxy bot-core:3000
@@ -92,7 +89,7 @@ export const routes = [
 \t\t\tCache-Control no-store
 \t\t}
 
-\t\treverse_proxy pr-media-api:3000
+\t\treverse_proxy sago-media-api:3000
 \t}
 
 \t@supported_media path_regexp supported_media ^/[0-9a-f]{2}/[0-9a-f]{64}\\.(?:gif|jpeg|jpg|mp4|png|webm|webp)$
@@ -104,7 +101,7 @@ export const routes = [
 \t\t\tCross-Origin-Resource-Policy cross-origin
 \t\t}
 
-\t\troot * /srv/pr-media
+\t\troot * /srv/sago-media
 \t\tfile_server
 \t}
 

@@ -34,10 +34,6 @@ for compose_file in "${frontend_files[@]}"; do
   assert_absent "$compose_file" 'sago_cloud_data'
 done
 
-assert_contains services/homepage/compose.yaml 'name: ${EDGE_NETWORK_NAME:-sago_cloud_edge}'
-assert_absent services/homepage/compose.yaml 'sago_cloud_data'
-assert_absent services/homepage/compose.yaml 'homepage-migrate'
-
 assert_absent scripts/lib/common.sh 'sago_cloud_postgres-data'
 assert_absent scripts/deploy.mjs '"postgres"'
 assert_contains services/obi/compose.yaml '127.0.0.1:5984:5984'
@@ -45,7 +41,7 @@ assert_absent services/obi/compose.yaml '0.0.0.0:5984:5984'
 
 assert_contains services/minisago-worker/compose.yaml 'name: ${EDGE_NETWORK_NAME:-sago_cloud_edge}'
 assert_absent services/minisago-worker/compose.yaml 'sago_cloud_data'
-assert_contains services/minisago-worker/compose.yaml 'MINISAGO_WORKER_CAPABILITIES: chat,dev'
+assert_contains services/minisago-worker/compose.yaml 'MINISAGO_WORKER_CAPABILITIES: chat'
 assert_contains services/minisago-worker/compose.yaml '/srv/sago-cloud/secrets/minisago-worker.env'
 assert_absent services/minisago-worker/compose.yaml '/srv/sago-cloud/secrets/minisago-worker-read.env'
 assert_absent services/minisago-worker/compose.yaml '/srv/sago-cloud/secrets/minisago-worker-write.env'
@@ -54,11 +50,21 @@ assert_contains services/minisago-worker/compose.yaml 'minisago-workspace:/works
 assert_absent services/minisago-worker/compose.yaml 'minisago-github-read:/home/bun/.config/gh-read'
 assert_absent services/minisago-worker/compose.yaml 'minisago-github-write:/home/bun/.config/gh-write'
 
-assert_contains env/pr-media-api.env.example 'MEDIA_ACCESS_NOTIFICATION_URL=http://bot-core:3000/api/internal/media-access-request'
-assert_contains env/pr-media-api.env.example 'MEDIA_ACCESS_NOTIFICATION_SECRET='
+assert_contains env/sago-media-api.env.example 'MEDIA_ACCESS_NOTIFICATION_URL=http://bot-core:3000/api/internal/media-access-request'
+assert_contains env/sago-media-api.env.example 'MEDIA_ACCESS_NOTIFICATION_SECRET='
 assert_contains env/bot-core.env.example 'MEDIA_ACCESS_NOTIFICATION_SECRET='
 
 assert_contains scripts/lib/common.sh 'NETWORK_NAMES=("$EDGE_NETWORK_NAME" "$DATA_NETWORK_NAME")'
 assert_contains scripts/lib/common.sh 'for network_name in "${NETWORK_NAMES[@]}"'
 
-printf 'public services are isolated and Homepage uses its external Supabase backend\n'
+printf 'public services are isolated\n'
+
+bun -e '
+  const { services } = Bun.YAML.parse(await Bun.file(process.argv[1]).text());
+  const { whisper, voicevox, "bot-core": core } = services;
+  if (whisper.image !== core.image || whisper.ports || voicevox.ports ||
+      core.depends_on.whisper.condition !== "service_healthy" ||
+      !whisper.command.includes("/opt/minisago-models/ggml-small.bin") ||
+      !whisper.command.includes("/opt/minisago-models/ggml-silero.bin") ||
+      !voicevox.image.includes("@sha256:")) throw Error("Invalid speech sidecars");
+' "$repo_root/services/bot-core/compose.yaml"
