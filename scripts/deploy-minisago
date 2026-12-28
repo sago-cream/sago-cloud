@@ -3,5 +3,17 @@ set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
+# The bounded deployment job validates the commit before invoking this script.
+if [[ "${BOT_CORE_IMAGE_TAG:-}" =~ ^sha-[0-9a-f]{40}$ &&
+      -s "${SECRETS_ROOT:-/srv/sago-cloud/secrets}/minisago-fx.env" ]]; then
+  fx_sha256=e3de66e7411b9b3abff54947423c72282c029c6cf9b63fa78041662b773a6c58
+  helper="$script_dir/release-fx-cli"
+  if [[ ! -x "$helper" ]] || ! printf '%s  %s\n' "$fx_sha256" "$helper" | sha256sum --check --status; then
+    echo 'Missing or mismatched FX helper. See docs/fx-release.md.' >&2
+    exit 1
+  fi
+  "$helper"
+fi
+
 "$script_dir/deploy-bot-core"
 "$script_dir/deploy-minisago-worker"
