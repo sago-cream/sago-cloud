@@ -257,17 +257,25 @@ def oracle_connection(binary):
             raise
     finally:
         try:
-            # Leave a profile selected by the user during the copy alone.
-            if selected_profile(binary)['id'] == personal['id']:
-                if original['id'] != personal['id']:
-                    run(binary, 'switch', original['tailnet'], check=False)
-                if selected_profile(binary)['id'] != original['id']:
-                    raise RuntimeError('Unable to restore original Tailscale profile')
-                run(binary, 'up' if running else 'down')
+            restore_profile(binary, personal, original, running)
         except Exception as error:
             if transfer_failure:
                 error.backup_transfer_failure = transfer_failure
             raise
+
+
+def restore_profile(binary, personal, original, running):
+    if selected_profile(binary)['id'] != personal['id']:
+        return
+    # Selection and mutation are separate commands. Recheck before each write.
+    if original['id'] != personal['id']:
+        if selected_profile(binary)['id'] != personal['id']:
+            return
+        run(binary, 'switch', original['tailnet'], check=False)
+    if selected_profile(binary)['id'] != original['id']:
+        raise RuntimeError('Unable to restore original Tailscale profile')
+    if selected_profile(binary)['id'] == original['id']:
+        run(binary, 'up' if running else 'down')
 
 
 def pull_backups(root=LOCAL_ROOT, force=False):
