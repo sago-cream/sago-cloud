@@ -350,7 +350,16 @@ def pull_backups(root=LOCAL_ROOT, force=False):
                 if result.returncode == 0:
                     break
                 if attempt == 3:
-                    raise RuntimeError('Oracle backup export failed (SSH exit %s)' % result.returncode)
+                    message = f'Oracle backup export failed (SSH exit {result.returncode})'
+                    # SSH stderr can contain secrets. Only describe known exporter failures.
+                    lines = (result.stderr or b'').splitlines()
+                    if b'Private backup failed: Empty database snapshot' in lines:
+                        message += ('. Empty snapshot blocks both streams until repaired or '
+                                    'its filename timestamp is more than 30 days old')
+                    for directory in ('sago-media', 'minisago-mail'):
+                        if f'Private backup failed: Missing or stale {directory} backup'.encode() in lines:
+                            message += f'. Check {directory} producer: missing or stale backup'
+                    raise RuntimeError(message)
                 time.sleep(3)
             count = import_backups(result.stdout, root)
         record = json.dumps({'completedAt': dt.datetime.now(UTC).isoformat(), 'files': count}) + '\n'
