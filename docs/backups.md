@@ -65,6 +65,11 @@ The Mac rechecks every retained file against that manifest before publishing.
 A lost or corrupted copy is transferred again on the next successful pull.
 
 The export refuses missing databases or a newest snapshot older than 48 hours.
+An empty snapshot in either stream blocks the entire export even if a newer
+copy is healthy. Check the producer promptly. Export skips the empty file only
+once its UTC filename timestamp is strictly more than 30 days old. This cutoff
+does not remove the source file. Mac expiry runs during import after publication.
+
 The Mac verifies the manifest, SHA-256 hashes, SQLite integrity and mail table
 allowlist before publishing any transferred files. It never extracts tar paths.
 Checks and transfer errors log status only, without database contents or secrets.

@@ -233,6 +233,43 @@ class PrivateBackupTests(unittest.TestCase):
             else:
                 self.assertEqual(errors.getvalue(), '')
 
+    def test_export_diagnostics_preserve_marker_and_hide_remote_text(self):
+        self.target.mkdir()
+        marker = self.target / 'last-success.json'
+        marker.write_bytes(b'previous')
+        for reason, hint in (
+            ('Empty database snapshot', 'more than 30 days old'),
+            ('Missing or stale sago-media backup', 'Check sago-media producer'),
+            ('Missing or stale minisago-mail backup', 'Check minisago-mail producer'),
+            ('Empty database snapshot private-value', None),
+        ):
+            stderr = f'private-value\nPrivate backup failed: {reason}\n'.encode()
+            result = subprocess.CompletedProcess([], 1, stderr=stderr)
+            with patch.object(backup, 'oracle_connection', return_value=contextlib.nullcontext()), \
+                    patch.object(backup, 'run', return_value=result) as ssh, \
+                    patch.object(backup.time, 'sleep'), self.assertRaises(RuntimeError) as error:
+                backup.pull_backups(self.target, force=True)
+            self.assertEqual(ssh.call_count, 4)
+            self.assertEqual(marker.read_bytes(), b'previous')
+            self.assertNotIn('private-value', str(error.exception))
+            if hint:
+                self.assertIn(hint, str(error.exception))
+            else:
+                self.assertEqual(str(error.exception), 'Oracle backup export failed (SSH exit 1)')
+
+    def test_export_expiry_is_strict_even_with_newer_healthy_snapshots(self):
+        now = dt.datetime.strptime(self.stamp, '%Y%m%dT%H%M%SZ').replace(tzinfo=backup.UTC)
+        cutoff = now - dt.timedelta(days=30)
+        empty = self.source / 'sago-media' / cutoff.strftime('media-%Y%m%dT%H%M%SZ.sqlite')
+        empty.touch()
+        with patch.object(backup.dt, 'datetime', wraps=dt.datetime) as clock:
+            clock.now.return_value = now
+            with self.assertRaisesRegex(RuntimeError, 'Empty database'):
+                self.exported()
+            clock.now.return_value = now + dt.timedelta(seconds=1)
+            self.assertEqual(backup.import_backups(self.exported(), self.target), 2)
+        self.assertTrue(empty.exists())
+
     def test_disk_full_during_pull_preserves_success_record_and_allows_retry(self):
         self.target.mkdir()
         marker = self.target / 'last-success.json'
