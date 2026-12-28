@@ -105,7 +105,11 @@ def check_freshness(root, now):
             for path in folder.glob('*.sqlite'):
                 name = path.relative_to(root).as_posix()
                 if NAMES.fullmatch(name) and not path.is_symlink() and path.is_file() and path.stat().st_size:
-                    dates.append(timestamp(name))
+                    try:
+                        dates.append(timestamp(name))
+                    except ValueError:
+                        dates.clear()
+                        break
         if not report(directory, max(dates, default=None), dt.timedelta(minutes=5)):
             healthy = False
     return healthy

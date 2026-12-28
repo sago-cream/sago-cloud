@@ -72,6 +72,15 @@ class PrivateBackupTests(unittest.TestCase):
         self.assertIn('sago-media: missing', report.getvalue())
         self.assertNotIn('private placeholder', report.getvalue())
 
+    def test_invalid_snapshot_date_still_reports_other_stream(self):
+        now = dt.datetime.now(backup.UTC)
+        (self.source / 'last-success.json').write_text(json.dumps({'completedAt': now.isoformat()}))
+        (self.source / 'sago-media/media-20260230T000000Z.sqlite').write_bytes(b'bad date')
+        with contextlib.redirect_stdout(io.StringIO()) as report:
+            self.assertFalse(backup.check_freshness(self.source, now))
+        self.assertIn('sago-media: missing or invalid', report.getvalue())
+        self.assertIn('minisago-mail: current', report.getvalue())
+
     def test_roundtrip_verifies_contents_and_preserves_private_permissions(self):
         self.assertEqual(backup.import_backups(self.exported(), self.target), 2)
         self.assertEqual(self.target.stat().st_mode & 0o777, 0o700)
