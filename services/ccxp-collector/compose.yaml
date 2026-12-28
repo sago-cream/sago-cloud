@@ -1,0 +1,29 @@
+name: sago-cloud-ccxp
+services:
+  ccxp-collector:
+    image: ghcr.io/sago-cream/minisago-ccxp:sha-ae636ab12cff52e36b0710c9116ae71c9b36a27c
+    restart: unless-stopped
+    init: true
+    mem_limit: 2g
+    cpus: 1
+    shm_size: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      dev.hsichen.sago-cloud.managed: "true"
+    environment:
+      CCXP_CREDENTIALS_FILE: /run/secrets/ccxp.env
+    volumes:
+      - /srv/sago-cloud/secrets/ccxp:/run/secrets:ro
+      - ccxp-session:/state
+      - ccxp-index:/index
+      - ccxp-control:/control
+volumes:
+  ccxp-session:
+  ccxp-index:
+    name: minisago-ccxp-index
+  ccxp-control:
+    name: minisago-ccxp-control

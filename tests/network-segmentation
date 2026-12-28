@@ -36,6 +36,28 @@ done
 
 assert_absent scripts/lib/common.sh 'sago_cloud_postgres-data'
 assert_absent scripts/deploy.mjs '"postgres"'
+bun -e '
+  const read = async name => Bun.YAML.parse(await Bun.file(process.argv[1] + "/services/" + name + "/compose.yaml").text());
+  const app = await read("bot-core");
+  const stack = await read("ccxp-collector");
+  const core = app.services["bot-core"];
+  const collector = stack.services["ccxp-collector"];
+  if (!/:sha-[0-9a-f]{40}$/.test(collector.image) || collector.ports ||
+      !collector.volumes.includes("/srv/sago-cloud/secrets/ccxp:/run/secrets:ro") ||
+      core.volumes.some(v => JSON.stringify(v).includes("ccxp-session") || JSON.stringify(v).includes("secrets/ccxp")))
+    throw Error("Invalid CCXP isolation");
+  for (const role of ["index", "control"]) {
+    const key = "ccxp-" + role;
+    const index = role === "index";
+    const path = index ? core.environment.MINISAGO_CCXP_INDEX_PATH : core.environment.MINISAGO_CCXP_SYNC_QUEUE_PATH;
+    if (!app.volumes[key].external || app.volumes[key].name !== stack.volumes[key].name ||
+        !collector.volumes.includes(key + ":/" + role) ||
+        !core.volumes.includes(key + ":/" + key + (index ? ":ro" : "")) ||
+        path !== "/" + key + (index ? "/meetings.sqlite" : "/requests.sqlite"))
+      throw Error("Mismatched " + key);
+  }
+' "$repo_root"
+
 assert_contains services/obi/compose.yaml '127.0.0.1:5984:5984'
 assert_absent services/obi/compose.yaml '0.0.0.0:5984:5984'
 
