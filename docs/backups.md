@@ -71,13 +71,20 @@ Checks and transfer errors log status only, without database contents or secrets
 ```bash
 ssh sago-cloud systemctl status sago-cloud-media-backup.timer sago-cloud-mail-backup.timer
 ssh sago-cloud journalctl -u sago-cloud-mail-backup.service --since yesterday
-cat "$HOME/Library/Application Support/SagoCloud/backups/last-success.json"
+python3 scripts/private-backups.py freshness
 tail -n 20 "$HOME/Library/Logs/SagoCloud/private-backups.log"
 launchctl print "gui/$(id -u)/dev.hsichen.sago-cloud-private-backups"
 ```
 
-The success file records the last complete, verified off-host copy. A date older
-than 48 hours needs attention. Neither this agent nor the hourly Git jobs provide
+Run the freshness command on the recovery Mac. It checks the time recorded in
+`last-success.json` and the newest nonempty local snapshot filename for each
+stream separately. A transfer can succeed with a snapshot already 48 hours old.
+The command exits 1 for missing evidence, dates older than 48 hours, a future
+transfer time or a snapshot more than five minutes ahead. Check both producer
+timers and logs if either stream stalls. This local check does not validate
+database contents or contact Oracle.
+
+Neither this agent nor the hourly Git jobs provide
 automated notifications. Restoring a missing Mac agent requires the install step
 again; Oracle snapshots continue when the Mac is unavailable.
 

@@ -73,6 +73,44 @@ def local_manifest(root):
     return known
 
 
+def check_freshness(root, now):
+    """Report local timestamps only, without contacting either producer."""
+    marker = root / 'last-success.json'
+    completed = None
+    if not marker.is_symlink() and marker.is_file():
+        try:
+            completed = dt.datetime.fromisoformat(json.loads(marker.read_text())['completedAt'])
+            if completed.tzinfo is None:
+                completed = None
+        except (ValueError, KeyError, TypeError):
+            pass
+
+    def report(label, date, tolerance):
+        if date is None:
+            print(f'{label}: missing or invalid')
+            return False
+        state = 'current'
+        if date > now + tolerance:
+            state = 'future'
+        elif date < now - dt.timedelta(hours=48):
+            state = 'stale'
+        print(f'{label}: {state} {date.isoformat()}')
+        return state == 'current'
+
+    healthy = report('transfer', completed, dt.timedelta())
+    for directory in ('sago-media', 'minisago-mail'):
+        folder = root / directory
+        dates = []
+        if not folder.is_symlink():
+            for path in folder.glob('*.sqlite'):
+                name = path.relative_to(root).as_posix()
+                if NAMES.fullmatch(name) and not path.is_symlink() and path.is_file() and path.stat().st_size:
+                    dates.append(timestamp(name))
+        if not report(directory, max(dates, default=None), dt.timedelta(minutes=5)):
+            healthy = False
+    return healthy
+
+
 def snapshot_version(path):
     # SQLite and the digest reader open the path separately. Detect replacement
     # and in-place writes across the two reads without counting access time.
@@ -351,10 +389,13 @@ def main():
         export_backups(Path('/srv/sago-cloud/backups'), sys.stdout.buffer, known)
     elif command in (['pull'], ['pull', '--force']):
         pull_backups(force='--force' in command)
+    elif command == ['freshness']:
+        if not check_freshness(LOCAL_ROOT, dt.datetime.now(UTC)):
+            sys.exit(1)
     elif command == ['install-mac']:
         install_mac()
     else:
-        raise RuntimeError('Usage: private-backups.py export|pull [--force]|install-mac')
+        raise RuntimeError('Usage: private-backups.py export|pull [--force]|freshness|install-mac')
 
 
 def failure_message(error):
