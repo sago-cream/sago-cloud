@@ -2,7 +2,7 @@
 
 Infrastructure and deployment tooling for a shared Oracle ARM64 host.
 
-MiniSago deploys immutable core and worker images through one host job with
+MiniSago deploys commit-tagged core, worker and CCXP images through one host job with
 health verification and queryable status. T3 coding sessions remain running.
 Applications run as independent Docker Compose stacks behind Caddy and a
 Cloudflare Tunnel.
@@ -12,6 +12,7 @@ Cloudflare Tunnel.
 | Stack | Role |
 | --- | --- |
 | `bot-core` | [MiniSago](https://github.com/sago-cream/mini-sago) Discord bot |
+| `ccxp-collector` | [Meeting collector and sync queue](docs/ccxp.md) |
 | `minisago-worker` | Always-on chat and media worker |
 | `t3` | Persistent owner coding sessions, independent of bot releases |
 | `sago-media-api` | [Sago Media](https://github.com/sago-cream/sago-media): Sago Drop uploads, processing, and storage |

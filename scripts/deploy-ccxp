@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 1 || ! $1 =~ ^[0-9a-f]{40}$ ]]; then
+  echo 'Usage: deploy-ccxp <full Mini-Sago main SHA>' >&2
+  exit 64
+fi
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
+lock="$STATE_ROOT/minisago-deploy/lock"
+if [[ ${MINISAGO_IMAGES_PREPULLED:-} == 1 && /proc/self/fd/9 -ef "$lock" ]]; then
+  # Reuse the receiver's open file description, never bypass the lock.
+  flock -n 9 || exit 75
+  # Reserve the last five minutes of the 20-minute socket service for
+  # inspection, candidate startup, readiness, rollback and status publication.
+  if [[ -n ${SYSTEMD_EXEC_PID:-} ]]; then
+    elapsed="$(ps -o etimes= -p "$SYSTEMD_EXEC_PID")"
+    if (( elapsed >= 900 )); then
+      echo 'Insufficient deployment time for safe CCXP rollback' >&2
+      exit 1
+    fi
+  fi
+else
+  exec 9>>"$lock"
+  flock -n 9 || { echo 'Deployment in progress' >&2; exit 75; }
+  main="$(timeout 10 git ls-remote --exit-code https://github.com/sago-cream/mini-sago.git refs/heads/main)"
+  [[ ${main%%[[:space:]]*} == "$1" ]] || { echo 'Not Mini-Sago main' >&2; exit 65; }
+  "${DOCKER[@]}" pull "ghcr.io/sago-cream/minisago-ccxp:sha-$1"
+fi
+
+# Pass interpolation explicitly even when Docker requires sudo.
+stack="$OPERATIONS_ROOT/services/ccxp-collector"
+probe="$(<"$stack/ready.js")"
+[[ -n $probe ]] || exit 1
+unset CCXP_IMAGE_TAG
+env_file="$(mktemp)"
+trap 'rm -f -- "$env_file"' EXIT
+collector() {
+  local tag=$1
+  shift
+  printf 'CCXP_IMAGE_TAG=%s\n' "$tag" >"$env_file" || return 1
+  local limit=10
+  if [[ $1 == up ]]; then limit=75; fi
+  timeout -k 2 "$limit" "${DOCKER[@]}" compose --env-file "$env_file" -f "$stack/compose.yaml" "$@"
+}
+
+tag="sha-$1"
+current="$(collector "$tag" ps -aq ccxp-collector)"
+previous=''
+if [[ -n $current ]]; then
+  image="$(timeout -k 2 10 "${DOCKER[@]}" inspect -f '{{.Config.Image}}' "$current")"
+  [[ $image =~ ^ghcr\.io/sago-cream/minisago-ccxp:(sha-[0-9a-f]{40})$ ]] || exit 65
+  previous=${BASH_REMATCH[1]}
+fi
+
+activate() {
+  collector "$1" up -d --no-deps --no-build --pull never --wait --wait-timeout 60 ccxp-collector
+}
+
+ready() {
+  local id started actual
+  id="$(collector "$tag" ps -q ccxp-collector)" || return 1
+  [[ -n $id ]] || return 1
+  read -r actual started < <(timeout -k 2 10 "${DOCKER[@]}" inspect -f '{{.Config.Image}} {{.State.StartedAt}}' "$id") || return 1
+  [[ $actual == "ghcr.io/sago-cream/minisago-ccxp:$tag" ]] || return 1
+  timeout -k 2 10 "${DOCKER[@]}" exec "$id" bun -e "$probe" "$started"
+}
+
+if activate "$tag"; then
+  deadline=$((SECONDS + 60))
+  for attempt in {1..12}; do
+    (( SECONDS < deadline )) || break
+    sleep 5
+    if ready; then exit 0; fi
+  done
+fi
+echo 'CCXP failed startup or readiness' >&2
+if [[ -n $previous && $previous != "$tag" ]]; then
+  echo "Restoring CCXP $previous" >&2
+  activate "$previous" || echo 'CCXP rollback failed' >&2
+fi
+exit 1
