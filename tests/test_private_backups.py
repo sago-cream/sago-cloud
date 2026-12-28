@@ -270,10 +270,38 @@ class PrivateBackupTests(unittest.TestCase):
             self.assertEqual(backup.import_backups(self.exported(), self.target), 2)
         self.assertTrue(empty.exists())
 
+    def test_only_forced_pull_reports_lock_contention(self):
+        self.target.mkdir()
+        with (self.target / '.pull.lock').open('w') as lock, \
+                patch.object(backup, 'oracle_connection') as connection, \
+                patch.object(backup, 'run', side_effect=AssertionError('unexpected command')):
+            backup.fcntl.flock(lock, backup.fcntl.LOCK_EX)
+            with contextlib.redirect_stderr(io.StringIO()) as errors:
+                backup.pull_backups(self.target)
+                self.assertEqual(errors.getvalue(), '')
+                backup.pull_backups(self.target, force=True)
+                self.assertIn('another pull holds the lock', errors.getvalue())
+            connection.assert_not_called()
+            self.assertFalse((self.target / 'last-success.json').exists())
+
     def test_disk_full_during_pull_preserves_success_record_and_allows_retry(self):
         self.target.mkdir()
+        self.check_disk_full_retry(None)
+
+    def test_disk_full_during_forced_replacement_preserves_marker_and_allows_retry(self):
+        backup.import_backups(self.exported(), self.target)
+        initial = backup.local_manifest(self.target)
+        for path in self.source.glob('*/*.sqlite'):
+            with contextlib.closing(sqlite3.connect(path)) as db:
+                db.execute("UPDATE credentials SET ciphertext = 'updated'")
+                db.commit()
+        self.check_disk_full_retry(initial)
+
+    def check_disk_full_retry(self, initial):
         marker = self.target / 'last-success.json'
-        previous = '{"completedAt":"2000-01-01T00:00:00+00:00","files":0}'
+        force = initial is not None
+        completed = dt.datetime.now(backup.UTC) if force else dt.datetime(2000, 1, 1, tzinfo=backup.UTC)
+        previous = json.dumps({'completedAt': completed.isoformat(), 'files': 2 if force else 0})
         marker.write_text(previous)
         sync = os.fsync
         calls = 0
@@ -292,15 +320,22 @@ class PrivateBackupTests(unittest.TestCase):
 
         expected = backup.local_manifest(self.source)
         with patch.object(backup, 'oracle_connection', return_value=contextlib.nullcontext()), \
-                patch.object(backup, 'run', side_effect=export):
+                patch.object(backup, 'run', side_effect=export) as ssh:
             with patch.object(os, 'fsync', side_effect=fail_second_sync):
                 with self.assertRaises(OSError) as error:
-                    backup.pull_backups(self.target)
+                    backup.pull_backups(self.target, force=force)
             self.assertEqual(error.exception.errno, errno.ENOSPC)
             self.assertEqual(marker.read_text(), previous)
-            for name, digest in backup.local_manifest(self.target).items():
-                self.assertEqual(digest, expected[name])
-            backup.pull_backups(self.target)
+            partial = backup.local_manifest(self.target)
+            self.assertEqual(sum(partial[k] == expected[k] for k in partial), 1)
+            if force:
+                self.assertEqual(partial.keys(), expected.keys())
+                self.assertEqual(sum(partial[k] == initial[k] for k in partial), 1)
+                backup.pull_backups(self.target)
+                self.assertEqual(ssh.call_count, 1)
+            else:
+                self.assertEqual(len(partial), 1)
+            backup.pull_backups(self.target, force=force)
         self.assertEqual(backup.local_manifest(self.target), expected)
         self.assertEqual(json.loads(marker.read_text())['files'], 2)
         self.assertEqual(marker.stat().st_mode & 0o777, 0o600)
