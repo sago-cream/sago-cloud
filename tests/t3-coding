@@ -17,3 +17,7 @@ if grep -q 't3' "$root/scripts/deploy-minisago"; then
   echo 'Bot deployment must leave T3 sessions running' >&2; exit 1
 fi
 printf 'Oracle coding service keeps sessions independent of bot deployment\n'
+version="$(sed -n 's/^ARG T3_VERSION=//p' "$root/services/t3/Dockerfile")"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+grep -Fxq "    image: sago-cloud-t3:$version" "$compose"
+grep -Eq '^ARG T3_SHA256=[0-9a-f]{64}$' "$root/services/t3/Dockerfile"
