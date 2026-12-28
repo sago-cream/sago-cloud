@@ -332,6 +332,28 @@ class PrivateBackupTests(unittest.TestCase):
 
 
 class TailscaleRestoreTests(unittest.TestCase):
+    def test_late_selection_is_not_switched_or_reconnected_during_restore(self):
+        work = {'id': '1', 'tailnet': 'work'}
+        personal = {'id': '2', 'tailnet': backup.PERSONAL_TAILNET}
+        user = {'id': '3', 'tailnet': 'user'}
+        for selection, expected in (([personal, user], []),
+                                    ([personal, personal, work, user], [('switch', 'work')])):
+            with self.subTest(selection=selection):
+                edits = []
+
+                def stub(binary, *args, **kwargs):
+                    edits.append(args)
+                    return subprocess.CompletedProcess(args, 0, b'{"WantRunning":true,"BackendState":"Running"}')
+
+                with patch.object(backup, 'profiles', return_value=[work, personal]), \
+                        patch.object(backup, 'selected_profile', side_effect=[work, personal, *selection]), \
+                        patch.object(backup, 'run', side_effect=stub):
+                    with self.assertRaisesRegex(RuntimeError, 'transfer failed'):
+                        with backup.oracle_connection('stub'):
+                            edits.clear()
+                            raise RuntimeError('transfer failed')
+                self.assertEqual(edits, expected)
+
     def test_restoration_failure_reports_the_transfer_without_logging_values(self):
         personal = {'id': '1', 'tailnet': backup.PERSONAL_TAILNET}
         for primary, expected in (
