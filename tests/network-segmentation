@@ -42,8 +42,11 @@ bun -e '
   const stack = await read("ccxp-collector");
   const core = app.services["bot-core"];
   const collector = stack.services["ccxp-collector"];
-  if (!/:sha-[0-9a-f]{40}$/.test(collector.image) || collector.ports ||
-      !collector.volumes.includes("/srv/sago-cloud/secrets/ccxp:/run/secrets:ro") ||
+  const secrets = collector.volumes.find(v => v.target === "/run/secrets");
+  if (!collector.image.includes("${CCXP_IMAGE_TAG:?") || collector.ports ||
+      !Object.values(stack.volumes).every(v => v.external) ||
+      stack.volumes["ccxp-session"].name !== "sago-cloud-ccxp_ccxp-session" ||
+      secrets.source !== "/srv/sago-cloud/secrets/ccxp" || !secrets.read_only || secrets.bind.create_host_path ||
       core.volumes.some(v => JSON.stringify(v).includes("ccxp-session") || JSON.stringify(v).includes("secrets/ccxp")))
     throw Error("Invalid CCXP isolation");
   for (const role of ["index", "control"]) {

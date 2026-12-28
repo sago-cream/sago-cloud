@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf -- "$tmp"' EXIT
+export STATE_ROOT="$tmp/state" OPERATIONS_ROOT="$root" PATH="$tmp/bin:$PATH"
+export events="$tmp/events" sha=cd9bbb0024162919ac4b703cc01e6645a886cbf0
+export old=ae636ab12cff52e36b0710c9116ae71c9b36a27c
+unset MINISAGO_IMAGES_PREPULLED SYSTEMD_EXEC_PID
+mkdir -p "$tmp/bin" "$STATE_ROOT/minisago-deploy" "$tmp/control" "$tmp/index" "$tmp/run/secrets"
+echo unchanged > "$STATE_ROOT/minisago-deploy/latest.json"
+printf '#!/bin/sh\necho "$sha refs/heads/main"\n' > "$tmp/bin/git"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/sleep"
+cat > "$tmp/bin/docker" <<'MOCK'
+#!/bin/bash
+set -eu
+case $1 in
+  info) ;;
+  pull) echo "$2" >> "$events" ;;
+  compose)
+    [[ $2 == --env-file && $5 == */ccxp-collector/compose.yaml ]]
+    case $6 in
+      ps) echo container ;;
+      up) cat "$3" >> "$events"; [[ ${failure:-} != startup || $(cat "$3") == "CCXP_IMAGE_TAG=sha-$old" ]] ;;
+      *) exit 99 ;;
+    esac ;;
+  inspect)
+    if [[ $3 == *StartedAt* ]]; then
+      echo "ghcr.io/sago-cream/minisago-ccxp:sha-$sha 2026-01-01T00:00:00Z"
+    else
+      echo "ghcr.io/sago-cream/minisago-ccxp:sha-$old"
+    fi ;;
+  exec) [[ ${failure:-} != readiness ]] ;;
+  *) exit 99 ;;
+esac
+MOCK
+chmod +x "$tmp/bin/"*
+deploy="$root/scripts/deploy-ccxp"
+if "$deploy" main || "$deploy" "$old"; then exit 1; fi
+if flock "$STATE_ROOT/minisago-deploy/lock" "$deploy" "$sha"; then exit 1; fi
+[[ ! -e $events ]]
+"$deploy" "$sha"
+[[ $(cat "$events") == "ghcr.io/sago-cream/minisago-ccxp:sha-$sha"$'\n'"CCXP_IMAGE_TAG=sha-$sha" ]]
+for failure in startup readiness; do
+  : > "$events"
+  if failure=$failure "$deploy" "$sha"; then exit 1; fi
+  [[ $(tail -2 "$events") == "CCXP_IMAGE_TAG=sha-$sha"$'\n'"CCXP_IMAGE_TAG=sha-$old" ]]
+done
+[[ $(cat "$STATE_ROOT/minisago-deploy/latest.json") == unchanged ]]
+
+# Follow the socket receiver's inherited lock through the actual CD dispatcher.
+mkdir "$tmp/scripts"
+cp "$root/scripts/deploy-minisago" "$tmp/scripts/"
+ln -s "$deploy" "$tmp/scripts/deploy-ccxp"
+ln -s "$root/scripts/lib" "$tmp/scripts/lib"
+for name in deploy-bot-core deploy-minisago-worker; do
+  ln -s /bin/true "$tmp/scripts/$name"
+done
+: > "$events"
+(
+  exec 9>>"$STATE_ROOT/minisago-deploy/lock"
+  flock -n 9
+  export SECRETS_ROOT="$tmp" MINISAGO_IMAGES_PREPULLED=1 BOT_CORE_IMAGE_TAG="sha-$sha"
+  printf '#!/bin/sh\necho 901\n' > "$tmp/bin/ps"
+  chmod +x "$tmp/bin/ps"
+  if SYSTEMD_EXEC_PID=$$ "$tmp/scripts/deploy-minisago"; then exit 1; fi
+  [[ ! -s $events ]]
+  "$tmp/scripts/deploy-minisago"
+)
+[[ $(cat "$events") == "CCXP_IMAGE_TAG=sha-$sha" ]]
+
+# Run the actual probe against disposable status files, never a real database.
+cd "$tmp"
+touch control/requests.sqlite run/secrets/ccxp.env
+probe="$(sed 's|"/|"./|g' "$root/services/ccxp-collector/ready.js")"
+started="$(date -u -d '1 minute ago' +%FT%TZ)"
+status=index/meetings.sqlite.status.json
+echo '{"running":true,"state":"healthy"}' > "$status"
+touch -d yesterday "$status"
+if bun -e "$probe" "$started"; then exit 1; fi
+touch "$status"
+bun -e "$probe" "$started"
+for state in unavailable auth_required healthy; do
+  printf '{"running":false,"state":"%s","updatedAt":"%s","nextRunAt":"%s"}' \
+    "$state" "$started" "$(date -u -d tomorrow +%FT%TZ)" > "$status"
+  if bun -e "$probe" "$started"; then [[ $state == healthy ]]; else [[ $state != healthy ]]; fi
+done
+# A healthy outcome from an overdue schedule is not proof of readiness.
+printf '{"running":false,"state":"healthy","updatedAt":"%s","nextRunAt":"%s"}' \
+  "$started" "$started" > "$status"
+if bun -e "$probe" "$started"; then exit 1; fi

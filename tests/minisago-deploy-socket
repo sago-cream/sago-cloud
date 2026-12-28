@@ -80,7 +80,8 @@ chmod 0600 "$latest"
 [[ "$(stat -c '%a' "$record" 2>/dev/null || stat -f '%Lp' "$record")" == 644 ]]
 grep -Fq "sha-$commit sha-$commit" "$state/minisago-deploy/$commit.log"
 [[ "$(grep -c '^manifest inspect .*minisago-worker:' "$FAKE_IMAGE_EVENTS")" == 2 ]]
-[[ "$(grep -c '^pull ' "$FAKE_IMAGE_EVENTS")" == 2 ]]
+[[ "$(grep -c '^pull ' "$FAKE_IMAGE_EVENTS")" == 3 ]]
+grep -Fxq "pull ghcr.io/sago-cream/minisago-ccxp:sha-$commit" "$FAKE_IMAGE_EVENTS"
 [[ "$(tail -1 "$FAKE_IMAGE_EVENTS")" == deploy ]]
 
 # Publication timeouts and download failures must never restart either service.

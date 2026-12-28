@@ -160,10 +160,11 @@ inode mounted into the worker.
 The MiniSago deployment socket accepts `deploy <full SHA>` and
 `status <full SHA>`. The host verifies that the requested commit is current
 MiniSago `main`, serializes deployments, and acknowledges the host job before
-replacing containers. It waits up to ten minutes for both immutable images and
-downloads both before replacing either service. Missing images or pull failures
+replacing containers. It waits up to ten minutes for all three commit-tagged images and
+downloads them before replacing any service. Missing images or pull failures
 leave the running release untouched. Core and worker Compose stacks must pass
-health checks within 180 seconds each before status becomes `complete`.
+health checks within 180 seconds each. The [CCXP collector](ccxp.md) must then
+pass readiness before status becomes `complete`.
 
 T3 stays running and reads the job's status, then reports through its ordinary
 Discord relay. The protocol needs no Discord identity. Older clients may still

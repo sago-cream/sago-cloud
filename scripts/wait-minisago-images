@@ -15,10 +15,11 @@ deadline=$((SECONDS + wait_seconds))
 images=(
   "ghcr.io/sago-cream/minisago:sha-$commit"
   "ghcr.io/sago-cream/minisago-worker:sha-$commit"
+  "ghcr.io/sago-cream/minisago-ccxp:sha-$commit"
 )
 
 # A merge starts image builds asynchronously. Keep the current release running
-# until both immutable images are published and downloaded.
+# until all three immutable images are published and downloaded.
 for image in "${images[@]}"; do
   until timeout 30 "${DOCKER[@]}" manifest inspect "$image" >/dev/null; do
     if (( SECONDS >= deadline )); then

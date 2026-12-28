@@ -1,7 +1,7 @@
 name: sago-cloud-ccxp
 services:
   ccxp-collector:
-    image: ghcr.io/sago-cream/minisago-ccxp:sha-ae636ab12cff52e36b0710c9116ae71c9b36a27c
+    image: ghcr.io/sago-cream/minisago-ccxp:${CCXP_IMAGE_TAG:?Use scripts/deploy-ccxp}
     restart: unless-stopped
     init: true
     mem_limit: 2g
@@ -17,13 +17,22 @@ services:
     environment:
       CCXP_CREDENTIALS_FILE: /run/secrets/ccxp.env
     volumes:
-      - /srv/sago-cloud/secrets/ccxp:/run/secrets:ro
+      - type: bind
+        source: /srv/sago-cloud/secrets/ccxp
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
       - ccxp-session:/state
       - ccxp-index:/index
       - ccxp-control:/control
 volumes:
   ccxp-session:
+    external: true
+    name: sago-cloud-ccxp_ccxp-session
   ccxp-index:
+    external: true
     name: minisago-ccxp-index
   ccxp-control:
+    external: true
     name: minisago-ccxp-control

@@ -5,3 +5,8 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 "$script_dir/deploy-bot-core"
 "$script_dir/deploy-minisago-worker"
+
+# The socket receiver holds the release lock and has pulled all three images.
+if [[ ${MINISAGO_IMAGES_PREPULLED:-} == 1 && -n ${BOT_CORE_IMAGE_TAG:-} ]]; then
+  "$script_dir/deploy-ccxp" "${BOT_CORE_IMAGE_TAG#sha-}"
+fi
