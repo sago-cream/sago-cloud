@@ -41,6 +41,46 @@ class PrivateBackupTests(unittest.TestCase):
         backup.export_backups(self.source, stream)
         return stream.getvalue()
 
+    def test_fresh_transfer_does_not_hide_a_stalled_stream(self):
+        now = dt.datetime.strptime(self.stamp, '%Y%m%dT%H%M%SZ').replace(tzinfo=backup.UTC)
+        marker = self.source / 'last-success.json'
+        marker.write_text(json.dumps({'completedAt': now.isoformat(), 'files': 2}))
+        for directory in ('sago-media', 'minisago-mail'):
+            path = next((self.source / directory).glob('*.sqlite'))
+            for seconds, expected in ((-172800, 'current'), (-172801, 'stale'), (301, 'future')):
+                stamp = (now + dt.timedelta(seconds=seconds)).strftime('%Y%m%dT%H%M%SZ')
+                moved = path.rename(path.with_name(path.name.replace(self.stamp, stamp)))
+                with contextlib.redirect_stdout(io.StringIO()) as report:
+                    self.assertEqual(backup.check_freshness(self.source, now), expected == 'current')
+                self.assertIn(directory + ': ' + expected, report.getvalue())
+                self.assertIn('transfer: current', report.getvalue())
+                moved.rename(path)
+
+    def test_freshness_rejects_missing_or_invalid_evidence(self):
+        now = dt.datetime.now(backup.UTC)
+        marker = self.source / 'last-success.json'
+        with contextlib.redirect_stdout(io.StringIO()) as report:
+            self.assertFalse(backup.check_freshness(self.source, now))
+            marker.write_text('{"completedAt":"private placeholder"}')
+            self.assertFalse(backup.check_freshness(self.source, now))
+            for delta in (dt.timedelta(seconds=1), -dt.timedelta(days=3)):
+                marker.write_text(json.dumps({'completedAt': (now + delta).isoformat()}))
+                self.assertFalse(backup.check_freshness(self.source, now))
+            marker.write_text(json.dumps({'completedAt': now.isoformat()}))
+            next(self.source.glob('sago-media/*.sqlite')).write_bytes(b'')
+            self.assertFalse(backup.check_freshness(self.source, now))
+        self.assertIn('sago-media: missing', report.getvalue())
+        self.assertNotIn('private placeholder', report.getvalue())
+
+    def test_invalid_snapshot_date_still_reports_other_stream(self):
+        now = dt.datetime.now(backup.UTC)
+        (self.source / 'last-success.json').write_text(json.dumps({'completedAt': now.isoformat()}))
+        (self.source / 'sago-media/media-20260230T000000Z.sqlite').write_bytes(b'bad date')
+        with contextlib.redirect_stdout(io.StringIO()) as report:
+            self.assertFalse(backup.check_freshness(self.source, now))
+        self.assertIn('sago-media: missing or invalid', report.getvalue())
+        self.assertIn('minisago-mail: current', report.getvalue())
+
     def test_roundtrip_verifies_contents_and_preserves_private_permissions(self):
         self.assertEqual(backup.import_backups(self.exported(), self.target), 2)
         self.assertEqual(self.target.stat().st_mode & 0o777, 0o700)
