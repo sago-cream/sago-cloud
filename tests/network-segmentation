@@ -83,3 +83,13 @@ assert_contains scripts/lib/common.sh 'NETWORK_NAMES=("$EDGE_NETWORK_NAME" "$DAT
 assert_contains scripts/lib/common.sh 'for network_name in "${NETWORK_NAMES[@]}"'
 
 printf 'public services are isolated\n'
+
+bun -e '
+  const { services } = Bun.YAML.parse(await Bun.file(process.argv[1]).text());
+  const { whisper, voicevox, "bot-core": core } = services;
+  if (whisper.image !== core.image || whisper.ports || voicevox.ports ||
+      core.depends_on.whisper.condition !== "service_healthy" ||
+      !whisper.command.includes("/opt/minisago-models/ggml-small.bin") ||
+      !whisper.command.includes("/opt/minisago-models/ggml-silero.bin") ||
+      !voicevox.image.includes("@sha256:")) throw Error("Invalid speech sidecars");
+' "$repo_root/services/bot-core/compose.yaml"
