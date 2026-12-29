@@ -31,7 +31,7 @@ limit request bodies to [4.5 MB](https://vercel.com/docs/functions/limitations).
 ## Runtime boundary
 
 The `sago-media-api` stack pulls the versioned
-`ghcr.io/sago-cream/sago-media:v2.1.2@sha256:cc4470bcd34b6517f434a49bfb336ef487201ab74addadb474ee74122356ce85` image. Sago Cloud supplies only:
+`ghcr.io/sago-cream/sago-media:v2.1.3@sha256:3638766c1cba8bfec141cdc67fb2cfcd5ac0737c55d2b46c3fb94a59c66dd781` image. Sago Cloud supplies only:
 
 - a dedicated, bounded filesystem at `/srv/sago-media`;
 - runtime secrets and GitHub OAuth configuration;

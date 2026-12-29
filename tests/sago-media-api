@@ -10,7 +10,7 @@ maintenance="$repo_root/scripts/run-sago-media-maintenance"
 backup="$repo_root/scripts/backup-sago-media-state"
 worker_compose="$repo_root/services/minisago-worker/compose.yaml"
 
-grep -Fq 'image: ${MEDIA_IMAGE:-ghcr.io/sago-cream/sago-media:v2.1.2@sha256:cc4470bcd34b6517f434a49bfb336ef487201ab74addadb474ee74122356ce85}' "$compose"
+grep -Fq 'image: ${MEDIA_IMAGE:-ghcr.io/sago-cream/sago-media:v2.1.3@sha256:3638766c1cba8bfec141cdc67fb2cfcd5ac0737c55d2b46c3fb94a59c66dd781}' "$compose"
 grep -Fq 'read_only: true' "$compose"
 grep -Fq 'user: "10001:10001"' "$compose"
 grep -Fq -- '- ALL' "$compose"
