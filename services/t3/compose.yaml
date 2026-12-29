@@ -29,6 +29,12 @@ services:
       - minisago-codex:/home/bun/.codex
       - minisago-github:/home/bun/.config/gh
       - /run/sago-cloud/minisago-deploy.sock:/run/sago-cloud/minisago-deploy.sock
+      - type: bind
+        source: /srv/sago-cloud/state/minisago-tools
+        target: /run/minisago-tools
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       frontend:
         aliases:
