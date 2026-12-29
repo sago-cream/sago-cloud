@@ -4,3 +4,6 @@ secrets/
 *.log
 .DS_Store
 __pycache__/
+
+# Installed from the reviewed Mini-Sago checkout (docs/fx-release.md)
+/scripts/release-fx-cli

@@ -39,3 +39,35 @@ fi
 # Core failure stops the release before replacing the worker.
 [[ "$(grep -c ' up ' "$FAKE_EVENTS")" == 1 ]]
 printf 'MiniSago release requires healthy core and worker stacks\n'
+
+# Exercise the host hook without invoking Docker, the real helper or either stack.
+mkdir "$temporary/scripts"
+cp "$root/scripts/deploy-minisago" "$temporary/scripts/"
+for name in deploy-bot-core deploy-minisago-worker release-fx-cli; do
+  cat >"$temporary/scripts/$name" <<'SCRIPT'
+#!/usr/bin/env bash
+echo "${0##*/}" >> "$FAKE_EVENTS"
+if [[ ${0##*/} == release-fx-cli && ${FAIL_FX:-} == 1 ]]; then exit 17; fi
+SCRIPT
+  chmod +x "$temporary/scripts/$name"
+done
+hook="$temporary/scripts/deploy-minisago"
+export BOT_CORE_IMAGE_TAG="sha-$(printf 'a%.0s' {1..40})"
+: > "$FAKE_EVENTS"
+"$hook"
+[[ "$(cat "$FAKE_EVENTS")" == $'deploy-bot-core\ndeploy-minisago-worker' ]]
+echo fixture > "$SECRETS_ROOT/minisago-fx.env"
+: > "$FAKE_EVENTS"
+BOT_CORE_IMAGE_TAG=main "$hook"
+[[ "$(cat "$FAKE_EVENTS")" == $'deploy-bot-core\ndeploy-minisago-worker' ]]
+: > "$FAKE_EVENTS"
+if "$hook" 2>/dev/null; then echo 'unverified FX helper accepted' >&2; exit 1; fi
+[[ ! -s "$FAKE_EVENTS" ]]
+# Trust only the disposable helper in the copied script.
+digest="$(sha256sum < "$temporary/scripts/release-fx-cli")"
+sed -i "s/^  fx_sha256=.*/  fx_sha256=${digest%% *}/" "$hook"
+if FAIL_FX=1 "$hook"; then echo 'FX failure ignored' >&2; exit 1; fi
+[[ "$(cat "$FAKE_EVENTS")" == release-fx-cli ]]
+: > "$FAKE_EVENTS"
+"$hook"
+[[ "$(cat "$FAKE_EVENTS")" == $'release-fx-cli\ndeploy-bot-core\ndeploy-minisago-worker' ]]
