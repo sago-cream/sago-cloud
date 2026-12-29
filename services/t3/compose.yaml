@@ -3,7 +3,7 @@ name: sago-cloud-t3
 services:
   t3:
     hostname: sago-cloud-oracle
-    image: sago-cloud-t3:0.1.6
+    image: sago-cloud-t3:0.1.14
     build:
       context: .
       dockerfile: Dockerfile

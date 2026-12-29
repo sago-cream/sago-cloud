@@ -10,8 +10,8 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
   && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
   && apt-get update && apt-get install -y --no-install-recommends curl \
   && rm -rf /var/lib/apt/lists/*
-ARG T3_VERSION=0.1.6
-ARG T3_SHA256=b708f059200776f50623a766854841e40eda0bb67614211cf8b6909295ce20da
+ARG T3_VERSION=0.1.14
+ARG T3_SHA256=33044030a98677fd09fc47eb2ad01eea166c53416be25fe46269c97fe27c82af
 RUN curl -fsSL "https://github.com/pingdotgg/t3code/releases/download/v${T3_VERSION}/t3-${T3_VERSION}-linux-arm64.tar.gz" -o /tmp/t3.tar.gz \
   && echo "${T3_SHA256}  /tmp/t3.tar.gz" | sha256sum -c - \
   && mkdir -p /opt/t3 \
