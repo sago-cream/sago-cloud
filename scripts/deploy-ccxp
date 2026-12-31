@@ -27,6 +27,28 @@ else
   "${DOCKER[@]}" pull "ghcr.io/sago-cream/minisago-ccxp:sha-$1"
 fi
 
+# External collection owns this index. Never start a second writer on Oracle,
+# even if the receiver is down or the latest sync failed.
+if [[ -f /etc/systemd/system/minisago-ccxp.socket ]]; then
+  systemctl is-active --quiet minisago-ccxp.socket
+  timeout 10 "${DOCKER[@]}" exec -i sago-cloud-bot-core-bot-core-1 bun - <<'JS'
+import { Database } from "bun:sqlite";
+const path = process.env.MINISAGO_CCXP_INDEX_PATH;
+const status = await Bun.file(path + ".status.json").json();
+const db = new Database(path, { readonly: true });
+const snapshot = JSON.parse(db.query("SELECT value FROM metadata WHERE key='coverage'").get().value);
+db.close();
+const age = Date.now() - Date.parse(snapshot.checkedAt);
+if (status.state !== "healthy" || status.coverage?.checkedAt !== snapshot.checkedAt ||
+    !(age >= 0 && age <= 25 * 3600000)) {
+  console.error("Box CCXP snapshot unavailable or stale");
+  process.exit(1);
+}
+console.log("Box CCXP snapshot ready");
+JS
+  exit 0
+fi
+
 # Pass interpolation explicitly even when Docker requires sudo.
 stack="$OPERATIONS_ROOT/services/ccxp-collector"
 probe="$(<"$stack/ready.js")"

@@ -21,6 +21,13 @@ export const routes = [
 
 \tredir /bot /bot/ 308
 
+\thandle /api/ccxp/transfer {
+\t\trequest_body {
+\t\t\tmax_size 9MB
+\t\t}
+\t\treverse_proxy unix//etc/caddy/minisago-ccxp.sock
+\t}
+
 \thandle /api/holodori/chapters {
 \t\trequest_body {
 \t\t\tmax_size 16KB
