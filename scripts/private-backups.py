@@ -19,6 +19,7 @@ import tempfile
 import time
 
 UTC = dt.timezone.utc
+INCOMPLETE = '.publication-incomplete'
 RETENTION = dt.timedelta(days=30)
 MAX_ARCHIVE = 256 * 1024 * 1024
 # Allow bounded space for the manifest, tar headers and record padding.
@@ -112,6 +113,9 @@ def check_freshness(root, now):
                         break
         if not report(directory, max(dates, default=None), dt.timedelta(minutes=5)):
             healthy = False
+    if (root / INCOMPLETE).exists():
+        print('publication incomplete: retry with pull --force before relying on this copy')
+        return False
     return healthy
 
 
@@ -181,7 +185,7 @@ def publish_private_file(target, data):
         raise
 
 
-def import_backups(data, root):
+def import_backups(data, root, *, track_publication=False):
     if len(data) > MAX_ARCHIVE + MAX_FRAMING:
         raise RuntimeError('Backup transfer exceeds size limit')
     if len(data) % tarfile.RECORDSIZE:
@@ -243,6 +247,10 @@ def import_backups(data, root):
             raise RuntimeError('Local backup snapshot changed during verification')
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     root.chmod(0o700)
+    # Keep the previous success record for scheduling. A failed replacement
+    # can leave two individually valid files from different transfers.
+    if track_publication and entries:
+        publish_private_file(root / INCOMPLETE, b'')
     for name, value in entries.items():
         target = root / name
         if target.is_symlink() or target.parent.is_symlink():
@@ -364,9 +372,10 @@ def pull_backups(root=LOCAL_ROOT, force=False):
                             message += f'. Check {directory} producer: missing or stale backup'
                     raise RuntimeError(message)
                 time.sleep(3)
-            count = import_backups(result.stdout, root)
+            count = import_backups(result.stdout, root, track_publication=True)
         record = json.dumps({'completedAt': dt.datetime.now(UTC).isoformat(), 'files': count}) + '\n'
         publish_private_file(success, record.encode())
+        (root / INCOMPLETE).unlink(missing_ok=True)
         print('Verified %s private database snapshots off Oracle.' % count)
 
 

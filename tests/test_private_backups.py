@@ -306,9 +306,10 @@ class PrivateBackupTests(unittest.TestCase):
         sync = os.fsync
         calls = 0
 
-        def fail_second_sync(fd):
+        def fail_second_snapshot_sync(fd):
             nonlocal calls
-            calls += 1
+            if os.fstat(fd).st_size:
+                calls += 1
             if calls == 2:
                 raise OSError(errno.ENOSPC, 'No space left on device')
             sync(fd)
@@ -321,7 +322,7 @@ class PrivateBackupTests(unittest.TestCase):
         expected = backup.local_manifest(self.source)
         with patch.object(backup, 'oracle_connection', return_value=contextlib.nullcontext()), \
                 patch.object(backup, 'run', side_effect=export) as ssh:
-            with patch.object(os, 'fsync', side_effect=fail_second_sync):
+            with patch.object(os, 'fsync', side_effect=fail_second_snapshot_sync):
                 with self.assertRaises(OSError) as error:
                     backup.pull_backups(self.target, force=force)
             self.assertEqual(error.exception.errno, errno.ENOSPC)
@@ -331,11 +332,22 @@ class PrivateBackupTests(unittest.TestCase):
             if force:
                 self.assertEqual(partial.keys(), expected.keys())
                 self.assertEqual(sum(partial[k] == initial[k] for k in partial), 1)
+                # Both files still open, but only one belongs to this export.
+                for name in partial:
+                    backup.verify_database(self.target / name, mail=name.startswith('minisago-mail/'))
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertFalse(backup.check_freshness(self.target, dt.datetime.now(backup.UTC)))
+                self.assertIn('publication incomplete', output.getvalue())
                 backup.pull_backups(self.target)
                 self.assertEqual(ssh.call_count, 1)
             else:
                 self.assertEqual(len(partial), 1)
             backup.pull_backups(self.target, force=force)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertTrue(backup.check_freshness(self.target, dt.datetime.now(backup.UTC)))
+            with patch.object(backup, 'publish_private_file', wraps=backup.publish_private_file) as publish:
+                backup.pull_backups(self.target, force=True)
+                self.assertEqual([call.args[0] for call in publish.call_args_list], [marker])
         self.assertEqual(backup.local_manifest(self.target), expected)
         self.assertEqual(json.loads(marker.read_text())['files'], 2)
         self.assertEqual(marker.stat().st_mode & 0o777, 0o600)
@@ -424,7 +436,19 @@ class PrivateBackupTests(unittest.TestCase):
                     self.assertEqual(marker.read_text(), 'previous')
                     self.assertEqual(mail.exists(), blocked == marker)
                     extras = {p.name for p in self.target.rglob('*') if p.is_file() and p.suffix != '.sqlite'}
-                    self.assertEqual(extras, {'.pull.lock', marker.name})
+                    self.assertEqual(extras, {'.pull.lock', marker.name, '.publication-incomplete'})
+
+    def test_verified_no_change_retry_clears_interruption_after_marker_failure(self):
+        backup.import_backups(self.exported(), self.target)
+        flag = self.target / '.publication-incomplete'
+        flag.touch()
+        stream = io.BytesIO()
+        backup.export_backups(self.source, stream, backup.local_manifest(self.target))
+        result = subprocess.CompletedProcess([], 0, stream.getvalue())
+        with patch.object(backup, 'oracle_connection', return_value=contextlib.nullcontext()), \
+                patch.object(backup, 'run', return_value=result):
+            backup.pull_backups(self.target, force=True)
+        self.assertFalse(flag.exists())
 
     def test_expiry_uses_snapshot_date_and_leaves_current_files(self):
         old = self.target / 'sago-media/media-20200101T000000Z.sqlite'
