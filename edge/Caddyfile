@@ -26,6 +26,13 @@
 
 	redir /bot /bot/ 308
 
+	handle /api/ccxp/transfer {
+		request_body {
+			max_size 9MB
+		}
+		reverse_proxy unix//etc/caddy/minisago-ccxp.sock
+	}
+
 	handle /api/holodori/chapters {
 		request_body {
 			max_size 16KB
