@@ -276,6 +276,15 @@ def oracle_connection(binary):
     original = selected_profile(binary)
     running = json.loads(run(binary, 'debug', 'prefs').stdout)['WantRunning']
     personal = next(profile for profile in profiles(binary) if profile['tailnet'] == PERSONAL_TAILNET)
+
+    # Preferences and status describe whichever profile was selected at the
+    # time of each command. Stop before acting on a different selection.
+    def require_selection(expected):
+        if selected_profile(binary)['id'] != expected['id']:
+            raise RuntimeError('Tailscale profile changed during backup setup')
+
+    # No setup writes yet, so a user switch here must not trigger restoration.
+    require_selection(original)
     transfer_failure = None
     try:
         if original['id'] != personal['id']:
@@ -284,6 +293,7 @@ def oracle_connection(binary):
             raise RuntimeError('Unable to select personal Tailscale profile')
         # Never change the NTHUSA profile's NAS exit-node preference.
         run(binary, 'set', '--exit-node=')
+        require_selection(personal)
         run(binary, 'up')
         for _ in range(30):
             if json.loads(run(binary, 'status', '--json').stdout).get('BackendState') == 'Running':
@@ -291,6 +301,7 @@ def oracle_connection(binary):
             time.sleep(1)
         else:
             raise RuntimeError('Personal Tailscale profile did not connect')
+        require_selection(personal)
         try:
             yield
         except (Exception, KeyboardInterrupt) as error:
