@@ -56,7 +56,11 @@ and check its result before retrying.
 
 Publication is atomic per file. An interruption can leave a mix of versions
 when the producer reuses names. The success marker describes the last completed
-pull and cannot certify that these files still match it. Retry with `pull --force`
+pull and cannot certify that these files still match it. Before publishing changed
+files the Mac writes `.publication-incomplete`. It clears this flag only after
+recording a successful pull, including a retry with no files left to replace.
+While the flag exists, `freshness` exits 1 even if all dates are current.
+Retry with `pull --force`
 to reconcile the set against the current producer manifest. Abrupt termination
 can leave private staging files. Never sweep them by name, age or owner alone.
 
@@ -108,6 +112,11 @@ automated notifications. Restoring a missing Mac agent requires the install step
 again; Oracle snapshots continue when the Mac is unavailable.
 
 ## Restore
+
+If `freshness` reports incomplete publication, reconcile with `pull --force`
+before relying on the set. If Oracle is unavailable, independently verify the
+chosen snapshot against trusted recovery evidence. SQLite integrity alone
+cannot identify which transfer published it.
 
 Choose a snapshot before the incident, check `PRAGMA integrity_check`, and stop
 the affected service. Preserve the current database and its `-wal`/`-shm` siblings
