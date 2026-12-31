@@ -40,6 +40,14 @@ fi
 
 DOCKER=("${SUDO[@]}" docker)
 require_media_mount
+# The installed reconciler already pulled the verified digest. Do not run
+# global provisioning, orphan removal, image pruning or timer changes here.
+if [[ "${1:-}" == --cd ]]; then
+  : "${MEDIA_IMAGE:?Missing approved pin}"
+  [[ "$(compose sago-media-api config --images)" == "$MEDIA_IMAGE" ]] || exit 1
+  compose sago-media-api up -d --no-deps --no-build --pull never --wait --wait-timeout 120 api
+  exit 0
+fi
 compose_pull sago-media-api
 compose_up sago-media-api
 compose sago-media-api exec -T api \

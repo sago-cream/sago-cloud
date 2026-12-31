@@ -27,5 +27,6 @@ jobs:
           bash tests/generated-routing
           bash tests/recipes-retired
           bash tests/sago-media-api
+          python3 tests/test_media_cd.py
           bash tests/state-backups
           bash tests/minisago-deploy-health

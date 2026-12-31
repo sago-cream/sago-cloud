@@ -30,8 +30,8 @@ limit request bodies to [4.5 MB](https://vercel.com/docs/functions/limitations).
 
 ## Runtime boundary
 
-The `sago-media-api` stack pulls the versioned
-`ghcr.io/sago-cream/sago-media:v2.1.3@sha256:3638766c1cba8bfec141cdc67fb2cfcd5ac0737c55d2b46c3fb94a59c66dd781` image. Sago Cloud supplies only:
+The `sago-media-api` stack pulls the versioned GHCR image pinned by digest in
+[Compose](../services/sago-media-api/compose.yaml). Sago Cloud supplies only:
 
 - a dedicated, bounded filesystem at `/srv/sago-media`;
 - runtime secrets and GitHub OAuth configuration;
@@ -42,7 +42,7 @@ The `sago-media-api` stack pulls the versioned
 - daily backups of authentication state retained for 30 days outside the media
   filesystem, with verified off-host copies on the recovery Mac.
 
-Override `MEDIA_IMAGE` during deployment to select another immutable release.
+Manual provisioning accepts `MEDIA_IMAGE`. CD sets it to the verified pin.
 The VM never builds media application source.
 
 ## Provision and deploy
@@ -90,8 +90,9 @@ verifies checksums and SQLite integrity, and retains 30 days on the Mac.
 ## Release and upgrade
 
 The deployment is `sago-media-api`, product commands are `sago-media-*`, and
-configuration uses `MEDIA_*`. The image is pinned to version 2.1.0, which must be
-published by Sago Media before this infrastructure change is deployed.
+configuration uses `MEDIA_*`. Publish Sago Media first. For an existing host
+with [media CD](media-cd.md), use the pin-only PR flow instead of rerunning
+provisioning. Keep the operations checkout current before any manual deploy.
 
 Existing installations must follow [the 2.0 migration](media-migration.md).
 The migration moves the existing filesystem and SQLite state, renames secrets
