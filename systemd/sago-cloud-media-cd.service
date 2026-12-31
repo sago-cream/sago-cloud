@@ -1,0 +1,14 @@
+[Unit]
+Description=Reconcile the reviewed Sago Media image pin
+After=docker.service network-online.target
+RequiresMountsFor=/srv/sago-media
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+StateDirectory=sago-cloud-media-cd
+StateDirectoryMode=0700
+WorkingDirectory=/usr/local/libexec/sago-cloud-media-cd
+ExecStart=/usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/bin /usr/bin/python3 -I -B scripts/media-cd.py
+TimeoutStartSec=10min
