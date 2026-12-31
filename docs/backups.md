@@ -69,9 +69,11 @@ host key and requires noninteractive sudo for the export on Oracle. It briefly
 selects the saved `sago-cream.github` Tailscale profile, clears that profile's exit
 node, then restores the original profile and connected/disconnected state after
 the copy, including on failure. The NTHUSA NAS exit-node setting is preserved.
-The agent rechecks the selection before restoring the profile and connection.
-A change after the final check can still race the next command. Avoid switching
-profiles or running another profile-changing job during a copy.
+The agent rechecks the selection before switching profiles, clearing the exit
+node, connecting, starting the transfer and restoring the profile and connection.
+A change after any check can still race the next command, including during SSH
+retries. Avoid switching profiles or running another profile-changing job
+during a copy.
 
 Install the Oracle exporter before updating the Mac client. The original full
 export remains available. The incremental client supplies local SHA-256 hashes

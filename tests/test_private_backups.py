@@ -486,6 +486,41 @@ class PrivateBackupTests(unittest.TestCase):
 
 
 class TailscaleRestoreTests(unittest.TestCase):
+    def test_setup_stops_when_selection_changes_between_commands(self):
+        personal = backup.PERSONAL_TAILNET
+        for after in ('debug', 'set', 'status'):
+            with self.subTest(after=after):
+                selected = 'work'
+                later_writes = []
+                changed = False
+
+                def run(binary, *args, **kwargs):
+                    nonlocal selected, changed
+                    value = {}
+                    if args == ('switch', '--list', '--json'):
+                        value = [{'id': name, 'tailnet': name, 'selected': selected == name}
+                                 for name in ('work', personal, 'user')]
+                    elif args == ('debug', 'prefs'):
+                        value = {'WantRunning': False}
+                    elif args == ('status', '--json'):
+                        value = {'BackendState': 'Running'}
+                    else:
+                        if changed:
+                            later_writes.append((selected, args))
+                        if args[0] == 'switch':
+                            selected = args[1]
+                    if args[0] == after:
+                        selected = 'user'
+                        changed = True
+                    return subprocess.CompletedProcess(args, 0, json.dumps(value).encode())
+
+                with patch.object(backup, 'run', side_effect=run):
+                    with self.assertRaisesRegex(RuntimeError, 'profile changed'):
+                        with backup.oracle_connection('stub'):
+                            self.fail('transfer started after profile change')
+                self.assertEqual(later_writes, [])
+                self.assertEqual(selected, 'user')
+
     def test_late_selection_is_not_switched_or_reconnected_during_restore(self):
         work = {'id': '1', 'tailnet': 'work'}
         personal = {'id': '2', 'tailnet': backup.PERSONAL_TAILNET}
@@ -499,11 +534,13 @@ class TailscaleRestoreTests(unittest.TestCase):
                     edits.append(args)
                     return subprocess.CompletedProcess(args, 0, b'{"WantRunning":true,"BackendState":"Running"}')
 
+                setup = [work, work, personal, personal, personal]
                 with patch.object(backup, 'profiles', return_value=[work, personal]), \
-                        patch.object(backup, 'selected_profile', side_effect=[work, personal, *selection]), \
+                        patch.object(backup, 'selected_profile', side_effect=setup) as selected, \
                         patch.object(backup, 'run', side_effect=stub):
                     with self.assertRaisesRegex(RuntimeError, 'transfer failed'):
                         with backup.oracle_connection('stub'):
+                            selected.side_effect = selection
                             edits.clear()
                             raise RuntimeError('transfer failed')
                 self.assertEqual(edits, expected)
